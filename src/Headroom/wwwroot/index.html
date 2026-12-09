@@ -33,7 +33,7 @@
 
     <div v-if="loaded && accounts.length" v-show="activeView === 'overview'" class="overview-view" aria-labelledby="overview-tab">
       <section class="priority-panel panel" aria-labelledby="priority-heading" :aria-busy="recommendation.status === 'loading'">
-        <h2 id="priority-heading">{{ recommendation.next?.action === 'redeem' ? 'Reset, then use' : 'Use next' }}</h2>
+        <h2 id="priority-heading">{{ recommendation.next?.action === 'redeem' ? 'Reset, then use:' : 'Use next:' }}</h2>
         <div v-if="recommendation.status === 'loading'" class="priority-loading"><div class="skeleton skeleton-line"></div><p class="loading-label"><span class="spinner"></span> Comparing allowances and reset deadlines…</p></div>
         <template v-else-if="recommendation.next">
           <div class="priority-main">
@@ -43,7 +43,7 @@
         </template>
         <p v-else class="priority-empty">{{ connectionError || stopped ? 'Reconnect the monitor for a current recommendation.' : 'No account has confirmed usable allowance. Check the accounts below for a refill, sign-in, or refresh.' }}</p>
         <details v-if="recommendation.status !== 'loading'" class="priority-details"><summary>Account order &amp; how this works</summary>
-          <template v-if="recommendation.next"><p>{{ recommendation.next.reason }} {{ recommendation.next.instruction }}</p><p v-if="recommendation.next.startBy != null">{{ recommendation.next.startBy <= now / 1000 ? 'Start now at your measured pace.' : 'At your measured pace, aim to start within ' + timeLeft(recommendation.next.startBy) + '.' }}</p><p v-if="recommendation.next.caution" class="priority-caution">{{ recommendation.next.caution }}</p></template>
+          <template v-if="recommendation.next"><p v-if="recommendation.next.startBy != null">{{ recommendation.next.startBy <= now / 1000 ? 'Start now at your measured pace.' : 'At your measured pace, aim to start within ' + timeLeft(recommendation.next.startBy) + '.' }}</p><p v-if="recommendation.next.caution" class="priority-caution">{{ recommendation.next.caution }}</p></template>
           <p v-if="recommendation.excluded.length" class="priority-partial">{{ recommendation.excluded.length }} account{{ recommendation.excluded.length === 1 ? ' is' : 's are' }} currently unavailable for this recommendation.</p>
           <ol v-if="recommendation.order.length" class="priority-order"><li v-for="item in recommendation.order" :key="item.id"><div><b>{{ item.email }}</b><small>{{ item.workspace }} · {{ item.action === 'redeem' ? 'Reset required' : 'Ready to use' }}</small><p>{{ item.reason }}</p></div><span>{{ item.kind === 'expiry' ? 'Reset expires' : item.kind === 'refill' ? 'Refills' : 'Deadline' }}<strong>{{ timeLeft(item.deadline) }}</strong></span></li></ol>
           <p v-for="item in recommendation.excluded" :key="item.id"><b>{{ item.email }}</b> — {{ item.reason }}</p><p v-for="item in recommendation.warnings" :key="item.id" class="priority-caution"><b>{{ item.email }}</b> — {{ item.text }}</p>
