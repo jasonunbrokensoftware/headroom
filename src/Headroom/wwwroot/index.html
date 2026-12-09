@@ -32,6 +32,27 @@
     <section v-if="loaded && !accounts.length && !stopped" class="empty"><img :src="iconUrl" alt="" width="52" height="52"><h2>Your accounts, together.</h2><p>Connect an account to see its usage, reset times, and available capacity.</p><p class="empty-hint">Use “Sign in to another account” to get started.</p></section>
 
     <div v-if="loaded && accounts.length" v-show="activeView === 'overview'" class="overview-view" aria-labelledby="overview-tab">
+      <section class="priority-panel panel" aria-labelledby="priority-heading" :aria-busy="recommendation.status === 'loading'">
+        <header class="panel-heading"><h2 id="priority-heading">Use next</h2><span class="tag">{{ recommendation.status === 'loading' ? 'Checking accounts' : recommendation.next ? recommendation.measured ? 'Pace + deadlines' : 'Deadline order' : 'Waiting for usable allowance' }}</span></header>
+        <div v-if="recommendation.status === 'loading'" class="priority-loading"><div class="skeleton skeleton-line"></div><p class="loading-label"><span class="spinner"></span> Comparing allowances and reset deadlines…</p></div>
+        <template v-else-if="recommendation.next">
+          <div class="priority-main">
+            <div class="priority-choice"><span class="priority-action">{{ recommendation.next.action === 'redeem' ? 'Redeem a full reset, then use' : 'Work from this account' }}</span><h3 class="priority-email" :title="recommendation.next.email">{{ recommendation.next.email }}</h3><p class="priority-workspace">{{ recommendation.next.workspace }}<span v-if="recommendation.next.remaining != null"> · {{ recommendation.next.remaining }}% weekly left</span></p><p class="priority-reason">{{ recommendation.next.reason }}</p></div>
+            <div class="priority-deadline"><span>{{ recommendation.next.kind === 'expiry' ? 'Redeem before' : recommendation.next.kind === 'refill' ? 'Allowance refills in' : 'Next weekly refill' }}</span><strong>{{ timeLeft(recommendation.next.deadline ?? recommendation.next.nextWeekly) }}</strong><time>{{ shortDate(recommendation.next.deadline ?? recommendation.next.nextWeekly) }}</time><span v-if="recommendation.next.startBy != null" class="priority-start">{{ recommendation.next.startBy <= now / 1000 ? 'Start now at your measured pace' : 'Aim to start within ' + timeLeft(recommendation.next.startBy) }}</span><button class="text-button" @click="focusRecommended(recommendation.next.id)">Find account<svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button></div>
+          </div>
+          <p class="priority-instruction">{{ recommendation.next.instruction }}</p>
+          <p v-if="recommendation.next.caution" class="priority-caution">{{ recommendation.next.caution }}</p>
+        </template>
+        <p v-else class="priority-empty">{{ connectionError || stopped ? 'Reconnect the monitor for a current recommendation.' : 'No account has confirmed usable allowance. Check the accounts below for a refill, sign-in, or refresh.' }}</p>
+        <p v-if="recommendation.excluded.length" class="priority-partial">{{ recommendation.excluded.length }} account{{ recommendation.excluded.length === 1 ? '' : 's' }} excluded from this recommendation. See details below.</p>
+        <details v-if="recommendation.status !== 'loading'" class="priority-details"><summary>Account order &amp; how this works</summary>
+          <ol v-if="recommendation.order.length" class="priority-order"><li v-for="item in recommendation.order" :key="item.id"><div><b>{{ item.email }}</b><small>{{ item.workspace }} · {{ item.action === 'redeem' ? 'Reset required' : 'Ready to use' }}</small><p>{{ item.reason }}</p></div><span>{{ item.kind === 'expiry' ? 'Reset expires' : item.kind === 'refill' ? 'Refills' : 'Deadline' }}<strong>{{ timeLeft(item.deadline) }}</strong></span></li></ol>
+          <p v-for="item in recommendation.excluded" :key="item.id"><b>{{ item.email }}</b> — {{ item.reason }}</p><p v-for="item in recommendation.warnings" :key="item.id" class="priority-caution"><b>{{ item.email }}</b> — {{ item.text }}</p>
+          <p>Spend allowance before it refills; use banked full resets before their redemption deadlines. With measured history, the order allows time to spend your current balance and any intervening reset allowances. Otherwise, it uses the earliest confirmed deadline. A scheduled weekly refill before an expiry is considered first, then the order is recalculated.</p>
+          <p>Usable accounts come before accounts needing a reset, except an eligible exhausted account with a reset expiring within an hour. Redeem that reset first to preserve it. Recommendations update as balances and deadlines change; this order is not a fixed schedule.</p>
+          <p class="muted">Guidance for the main Codex allowance, not a guaranteed optimum. Pace uses the same plan-capacity estimates as the totals. Model-specific limits, purchased credits, future earned resets, and changes in your workload can alter the best choice. Headroom never switches accounts or redeems resets for you.</p>
+        </details>
+      </section>
       <div class="summary-grid">
         <section class="overview panel" aria-labelledby="overview-heading" :aria-busy="totalsLoading">
           <header class="panel-heading"><h2 id="overview-heading">Available capacity</h2><span class="tag">{{ totalsLoading ? 'Checking accounts' : overview.partial ? 'Partial estimate' : 'Estimate' }}</span></header>

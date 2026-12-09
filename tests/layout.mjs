@@ -131,6 +131,8 @@ try {
   assert.ok(await page.evaluate(()=>performance.getEntriesByName('first-contentful-paint').length>0),
     'Native reveal follows a real content paint');
   assert.equal(await page.locator('.status.loading').count(),3);
+  assert.equal(await page.locator('.priority-email').count(),0,'No premature account recommendation during startup');
+  assert.equal(await page.locator('.priority-panel[aria-busy="true"]').count(),1);
   assert.equal(await page.locator('.overview .metric-value,.card .count,.quota-value,.runway-value').count(),0);
   assert.equal(await page.getByRole('button',{name:'Sign in',exact:true}).count(),0);
   assert.equal(await page.locator('.overview .skeleton-value,.overview .skeleton-small').count(),3);
@@ -148,6 +150,14 @@ try {
   await publish(fixture);
   await page.locator('.metric-primary .metric-value').waitFor();
   await page.locator('.runway-value').waitFor();
+  await page.locator('.priority-email').waitFor();
+  assert.equal(await page.locator('.priority-email').innerText(),'jasondavidcarr@unbrokensoftware.com');
+  await page.locator('.priority-details summary').click();
+  assert.equal(await page.locator('.priority-order li').count(),2,'Exhausted account is excluded');
+  assert.match(await page.locator('.priority-partial').innerText(),/1 account excluded/);
+  await page.locator('.priority-details summary').click();
+  await page.getByRole('button',{name:'Find account',exact:true}).click();
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'account-menu-three');
   assert.match(await page.locator('.metric-value').innerText(),/3\.53/);
   assert.ok((await page.locator('.runway-value').innerText()).includes('days'));
   assert.equal(await page.locator('.history-section').isVisible(),false);
@@ -187,6 +197,12 @@ try {
     for(const columns of geometry.columns){assert.equal(columns.usage,geometry.columns[0].usage);assert.equal(columns.resets,geometry.columns[0].resets);}
     assert.ok(geometry.cards.every(r=>Math.abs(r.x-geometry.cards[0].x)<1 && Math.abs(r.width-geometry.cards[0].width)<1));
     if(width===1200)console.log(`INFO 1200x780: last account bottom ${Math.round(geometry.cards.at(-1).bottom)}px`);
+    const priority=await page.locator('.priority-panel').evaluate(el=>({width:el.clientWidth,scroll:el.scrollWidth,
+      bottom:el.getBoundingClientRect().bottom,summaryTop:document.querySelector('.summary-grid').getBoundingClientRect().top,
+      text:[...el.querySelectorAll('.priority-email,.priority-reason,.priority-deadline')].map(e=>({width:e.clientWidth,scroll:e.scrollWidth}))}));
+    assert.ok(priority.scroll<=priority.width,'Recommendation fits without a horizontal scrollbar');
+    assert.ok(priority.bottom<priority.summaryTop,'Recommendation does not overlap capacity summary');
+    for(const text of priority.text)assert.ok(text.scroll<=text.width+1,`Recommendation text fits at ${width}`);
     console.log(`PASS ${width}px: unified header without scrollbars or overlap, aligned rows, and unclipped summary`);
     await activity();
     const charts=await page.locator('.chart-card').evaluateAll(cards=>cards.map(card=>{

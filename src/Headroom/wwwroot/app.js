@@ -3,6 +3,7 @@ import { summarizeUsage, isAccountLoading } from './usage-totals.js';
 import { forecastUsage, historySeries, plotHistory, historyColor } from './usage-history.js';
 import { themes, resolveTheme } from './appearance.js';
 import { afterFirstPaint } from './startup.js';
+import { recommendUsage } from './usage-priority.js';
 
 const initial = location.hash.slice(1);
 if (initial) { sessionStorage.setItem('session', initial); history.replaceState(null, '', '/'); }
@@ -18,6 +19,11 @@ createApp({
     histories: [], historyLoaded: false, historyBusy: false, historyError: '', historyRevision: '', historyAt: Date.now(),
     historyAccount: 'all', historyDays: 30, historyMetric: 'remaining', paceMultiplier: 1, includeResets: true }),
   computed: { overview() { return summarizeUsage(this.accounts, this.now); },
+    recommendation() {
+      if (this.stopped || this.connectionError) return {status:'unavailable', next:null, order:[], excluded:[], warnings:[]};
+      const rate = !this.historyError && !this.overviewForecast.early ? this.overviewForecast.rate : null;
+      return recommendUsage(this.accounts, this.now, rate);
+    },
     currentTheme() { return resolveTheme(this.theme); },
     iconUrl() { return '/headroom-' + this.theme + '.svg'; },
     visibleAccounts() { const query=this.accountQuery.trim().toLowerCase(); return this.accounts.filter(a=>[a.email,a.workspace,this.planName(a.plan)].some(value=>value?.toLowerCase().includes(query))); },
@@ -40,6 +46,7 @@ createApp({
       return {max,d:points.map((p,i)=>`${i?'L':'M'}${(10+p.day/30*880).toFixed(2)},${(100-p.value/max*88).toFixed(2)}`).join(' ')};
     } },
   methods: {
+    focusRecommended(id) { this.accountQuery=''; this.$nextTick(()=>{ const button=document.getElementById('account-menu-'+id); button?.closest('.card')?.scrollIntoView({block:'center'}); button?.focus({preventScroll:true}); }); },
     async api(path, method = 'GET', body) {
       const response = await fetch('/api' + path, { method, headers: { 'X-Session': token || '', 'Content-Type': 'application/json' },
         body: body === undefined ? undefined : JSON.stringify(body) });

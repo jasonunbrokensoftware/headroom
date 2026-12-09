@@ -1,0 +1,74 @@
+HEADROOM USE NEXT — RECOMMENDATION METHOD
+Version 1.2; rules reviewed December 9, 2026
+
+Purpose
+Recommend which account to use now to reduce unused allowance and expired banked
+resets. This is an explained scheduling heuristic, not a guaranteed optimum or
+an automatic account switch. No model calls are made. Headroom never redeems a
+reset. Users make that decision in Codex.
+
+Evidence and eligibility
+Use unique email/workspace identities and current signed-in readings (at most
+90 seconds old). Wait for all first readings, and exclude stale, failed,
+ambiguous, restricted, or due-but-unconfirmed balances. Separate model limits
+and purchased credits are not main allowance. Unknown balances are not zero.
+Verified full-reset details need unique IDs, a known available count, and either
+a future expiry or explicit no-expiry. Unknown/missing details produce warnings.
+An exhausted short window blocks an otherwise positive weekly balance.
+
+Order
+1. An exhausted account with an eligible full reset expiring in the next hour
+   gets a manual redemption reminder first, if its natural weekly refill is
+   later than that expiry. Redeeming that reset need not consume more allowance.
+2. Otherwise prefer accounts with usable allowance over those needing a reset.
+3. For usable balances, start with the earliest scheduled refill. Amount alone
+   does not displace a smaller balance with an earlier deadline.
+4. A banked reset expiring before the next weekly refill can move the account
+   earlier. Without reliable measured pace, use the expiration as its deadline.
+   With measured pooled pace, allow time to spend the current balance and each
+   intervening reset allowance before redeeming the last reset in the group:
+
+   start by = expiry - (current allowance + preceding full allowances) / pace
+
+   Compare this time to other refill deadlines. Natural refill start-by times
+   are displayed as guidance but do not override earliest-refill order.
+5. After a natural weekly refill that precedes a reset expiration, calculate the
+   reset's lead time from the new confirmed balance. We do not invent its future
+   spendable balance or carry a fixed sequence across that event.
+6. If only reset-requiring accounts remain, offer a verified eligible full reset
+   and explain the alternative of waiting for the scheduled refill.
+
+Within an account, compare each upcoming deadline, including cumulative work
+before multiple expiring resets. Stable account-ID ties prevent order flicker.
+Recompute each second and whenever data changes. The expanded account order is
+a ranking of current choices, not a promise to use each account in that order.
+
+Pace and limits
+Only the forecast's measured (not early current-window extrapolated) pooled
+pace affects reset lead times. Capacity units use the existing capacityPolicy
+plan ratios, which are estimates rather than live absolute entitlements.
+If complete measured pace is unavailable, recommendations still work using
+deadlines. Changes in models, workload, plan capacity, and short-window limits
+can change the best choice. The strategy cannot guarantee maximum savings;
+when measured lead time is already exhausted, it explicitly warns the user.
+
+Reset rules
+Primary source, checked December 9, 2026:
+https://help.openai.com/en/articles/20001498-how-resets-work-in-codex
+
+A banked reset's expiration is a redemption deadline; it is not a deadline for
+spending the restored allowance. A full reset refills covered limits rather
+than adding to an existing balance. Manual redemption requires a covered limit
+below 80%. Pro resets cover weekly usage; Plus and Business Standard cover the
+5-hour and weekly limits. A reset may replace the scheduled refresh date.
+Headroom only suggests redemption when a known covered limit is depleted and
+there is no known unrelated blocking restriction. It warns if another covered
+balance would be overwritten. A near-expiry reset on a usable account is a
+manual judgment call, not an instruction to discard its balance immediately.
+
+Validation
+tests/priority.mjs covers refill ordering, measured lead time, multiple credits,
+expiry, short-window scope, restricted/stale/unknown accounts, duplicates,
+stable ties, count bounds, and manual redemption. tests/layout.mjs checks
+startup placeholders, account navigation, the expanded ranking, themes, and
+window sizes. Backend tests verify the module is embedded in the native EXE.

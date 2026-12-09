@@ -4,7 +4,7 @@ Headroom is a portable desktop dashboard for monitoring usage, reset times, and 
 
 Windows x64 and Linux x64 builds share the same backend and Vue interface. The Linux port is validated on Fedora 45, with isolated X11 and Wayland desktop tests. Other Linux distributions have not yet been validated.
 
-Download the Windows EXE or Linux Flatpak from [GitHub Releases](https://github.com/jasonunbrokensoftware/headroom/releases/latest). See the [Flatpak guide](docs/flatpak.md) for installation, Codex requirements, and importing portable data.
+Download the current [Windows EXE](https://github.com/jasonunbrokensoftware/headroom/releases/latest) or the [Linux 1.1 Flatpak](https://github.com/jasonunbrokensoftware/headroom/releases/tag/v1.1.0). Version 1.2 is released for Windows; the updated Linux package is pending. See the [Flatpak guide](docs/flatpak.md) for installation, Codex requirements, and importing portable data.
 
 ## Features
 
@@ -16,6 +16,7 @@ Download the Windows EXE or Linux Flatpak from [GitHub Releases](https://github.
 - Six dark color themes, an integrated custom header, loading indicators, and responsive charts.
 - The interface icon follows the theme; the EXE, taskbar, and tray keep the neutral Graphite icon.
 - Tray monitoring and optional startup at login on Windows and Linux desktops with tray support.
+- **Use next:** an explained account recommendation that prioritizes scheduled refills and expiring full resets, with measured usage pace when available. Includes account order, reset guidance, and warnings when there may not be enough time to use an allowance. See the [recommendation method](docs/usage-priority.txt).
 - About Headroom in the interface footer and tray menu, with version/build details, the MIT license, and GitHub source links.
 - One native executable per platform, with settings and account data stored beside it.
 

@@ -33,6 +33,7 @@ try {
   assert.ok(html.includes('id="overview-heading">Available capacity'));
   assert.ok((await (await fetch(origin + '/usage-totals.js')).text()).includes('summarizeUsage'));
   assert.ok((await (await fetch(origin + '/usage-history.js')).text()).includes('forecastUsage'));
+  assert.ok((await (await fetch(origin + '/usage-priority.js')).text()).includes('recommendUsage'));
   assert.equal((await fetch(origin + '/api/history')).status, 401);
   assert.equal((await fetch(origin + '/api/accounts')).status, 401);
   assert.equal((await fetch(origin + '/api/accounts', {headers:{'X-Session':key, Origin:'https://example.org'}})).status, 403);
@@ -89,5 +90,9 @@ try {
   const code = await Promise.race([done,new Promise(r=>setTimeout(()=>r('timeout'),12000))]);
   if(code === 'timeout') { child.kill(); throw new Error('Shutdown timed out'); }
   assert.equal(code,0);
+  // Host CLI helpers can inherit output handles even after the tested app exits.
+  // The exit code is verified; release our test pipes instead of waiting on them.
+  child?.stdout?.destroy();
+  child?.stderr?.destroy();
   console.log('PASS clean shutdown');
 }
