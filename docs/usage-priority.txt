@@ -70,5 +70,5 @@ Validation
 tests/priority.mjs covers refill ordering, measured lead time, multiple credits,
 expiry, short-window scope, restricted/stale/unknown accounts, duplicates,
 stable ties, count bounds, and manual redemption. tests/layout.mjs checks
-startup placeholders, account navigation, the expanded ranking, themes, and
+startup placeholders, the expanded ranking, themes, and
 window sizes. Backend tests verify the module is embedded in the native EXE.

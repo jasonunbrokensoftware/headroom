@@ -154,10 +154,8 @@ try {
   assert.equal(await page.locator('.priority-email').innerText(),'jasondavidcarr@unbrokensoftware.com');
   await page.locator('.priority-details summary').click();
   assert.equal(await page.locator('.priority-order li').count(),2,'Exhausted account is excluded');
-  assert.match(await page.locator('.priority-partial').innerText(),/1 account excluded/);
+  assert.match(await page.locator('.priority-partial').innerText(),/1 account is currently unavailable/);
   await page.locator('.priority-details summary').click();
-  await page.getByRole('button',{name:'Find account',exact:true}).click();
-  assert.equal(await page.evaluate(()=>document.activeElement.id),'account-menu-three');
   assert.match(await page.locator('.metric-value').innerText(),/3\.53/);
   assert.ok((await page.locator('.runway-value').innerText()).includes('days'));
   assert.equal(await page.locator('.history-section').isVisible(),false);

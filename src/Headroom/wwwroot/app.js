@@ -46,7 +46,11 @@ createApp({
       return {max,d:points.map((p,i)=>`${i?'L':'M'}${(10+p.day/30*880).toFixed(2)},${(100-p.value/max*88).toFixed(2)}`).join(' ')};
     } },
   methods: {
-    focusRecommended(id) { this.accountQuery=''; this.$nextTick(()=>{ const button=document.getElementById('account-menu-'+id); button?.closest('.card')?.scrollIntoView({block:'center'}); button?.focus({preventScroll:true}); }); },
+    prioritySummary(item) {
+      if (item.action === 'redeem') return item.urgent ? 'Redeem the expiring full reset in Codex.' : 'Redeem one full reset in Codex to keep working.';
+      if (item.kind === 'expiry') return item.expiringCount > 1 ? `Use this balance to make room for ${item.expiringCount} expiring full resets.` : 'Use this balance first, then redeem the expiring full reset.';
+      return item.kind === 'refill' ? 'Its remaining allowance refills next.' : 'This account has allowance ready to use.';
+    },
     async api(path, method = 'GET', body) {
       const response = await fetch('/api' + path, { method, headers: { 'X-Session': token || '', 'Content-Type': 'application/json' },
         body: body === undefined ? undefined : JSON.stringify(body) });
