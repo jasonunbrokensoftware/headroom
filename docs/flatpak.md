@@ -4,11 +4,11 @@ The Linux x86-64 Flatpak is distributed through [GitHub Releases](https://github
 
 ## Install
 
-Download `Headroom-1.1.0-x86_64.flatpak`, then run:
+Download `Headroom-1.2.2-x86_64.flatpak`, then run:
 
 ```sh
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-flatpak install --user ./Headroom-1.1.0-x86_64.flatpak
+flatpak install --user ./Headroom-1.2.2-x86_64.flatpak
 flatpak run io.github.jasonunbrokensoftware.Headroom
 ```
 
@@ -44,16 +44,38 @@ The data contains sign-in credentials and must remain private. Copying preserves
 
 ## Build and test
 
-The packaging helper is tested on Fedora 45 x86-64. Publish Headroom as described in [the Linux guide](linux.md). Install `flatpak`, `ostree`, the GNOME 51 SDK/runtime, and Fedora's `libappindicator-gtk3` and `libdbusmenu-gtk3` packages. Download their matching source RPMs:
+The packaging helper supports Fedora and Ubuntu x86-64, including Ubuntu 24.04 in WSL 2. Publish Headroom as described in [the Linux guide](linux.md). Install `flatpak`, `ostree`, and the GNOME 51 SDK/runtime:
 
 ```sh
 flatpak install --user flathub org.gnome.Sdk//51 org.gnome.Platform//51
 mkdir -p artifacts/flatpak-sources
+```
+
+On Fedora, install `libappindicator-gtk3` and `libdbusmenu-gtk3`, then download matching source RPMs:
+
+```sh
 dnf download --source --destdir artifacts/flatpak-sources libappindicator-gtk3 libdbusmenu
+```
+
+On Ubuntu, install `dpkg-dev`, `libayatana-appindicator3-1`, and `libdbusmenu-gtk3-4`. Enable `deb-src` indexes for your existing Ubuntu repositories and run `apt-get update`, then download the installed versions' source archives:
+
+```sh
+cd artifacts/flatpak-sources
+for package in libayatana-appindicator3-1 libayatana-indicator3-7 libayatana-ido3-0.4-0 libdbusmenu-gtk3-4; do
+  apt-get source --download-only "$(dpkg-query -W -f='${source:Package}=${source:Version}' "$package")"
+done
+cd ../..
+```
+
+From the repository root, package the published binary:
+
+```sh
 HEADROOM_FLATPAK_SOURCES="$PWD/artifacts/flatpak-sources" bash tools/Build-Flatpak.sh
 ```
 
-The helper packages only explicitly selected executable, metadata, icon, library, license, and source files. It does not copy accounts or settings. Each tray library's source-RPM name must match its installed binary package. The exact corresponding sources are included under `/app/share/headroom/sources/`; licenses are under `/app/share/licenses/`. GNOME runtime libraries remain runtime dependencies.
+The helper packages only explicitly selected executable, metadata, icon, library, license, and source files. It does not copy accounts or settings. Each tray library's source package must match its installed binary package; Debian source archives also pass their `.dsc` SHA256 checks. Exact corresponding sources are included under `/app/share/headroom/sources/`; licenses are under `/app/share/licenses/`. GNOME runtime libraries remain runtime dependencies. The Ubuntu build bundles Ayatana AppIndicator, Indicator, IDO, and libdbusmenu; the Fedora build bundles libappindicator and libdbusmenu.
+
+WSL builds should use a Linux filesystem checkout and a normal Linux user. Run sandbox integration tests inside `dbus-run-session` when no desktop session is available. The virtual-display tests below create their own D-Bus session and never open a window on the Windows desktop.
 
 After installing the resulting bundle:
 

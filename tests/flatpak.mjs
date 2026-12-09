@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 assert.equal(process.platform,'linux');
 process.umask(0o077);
 const id='io.github.jasonunbrokensoftware.Headroom';
+const expectedVersion=(await readFile('src/Headroom/Headroom.csproj','utf8')).match(/<Version>([^<]+)<\/Version>/)[1];
 const parent=path.join(os.homedir(),'.var/app',id,'data');
 await mkdir(parent,{recursive:true});
 const root=await mkdtemp(path.join(parent,'release-test-'));
@@ -33,7 +34,7 @@ async function start() {
     assert.equal(child.exitCode,null,errors);await delay(100);
   }
   assert.ok(url,'Flatpak backend starts');
-  assert.equal((await api('/about')).version,'1.1.0');
+  assert.equal((await api('/about')).version,expectedVersion);
 }
 async function stop() {
   if(!child)return;

@@ -2,7 +2,7 @@
 
 Headroom's Linux x64 executable uses the same Native AOT C# backend and Vue interface as Windows, with a statically linked Photino host using GTK 3 and WebKitGTK 4.1. It has a custom header, tray monitoring, startup at login, and an application-menu launcher. No Python, Node.js, separate .NET runtime, or launcher script is needed to run it.
 
-Validated on Fedora 45 x64. Native desktop tests run on private Xvfb and headless Weston displays, never on the user's desktop. ARM64 and other distributions are not validated. Build on the oldest distribution you intend to support: a binary built on a newer glibc may not run on an older distribution.
+Validated on Fedora 45 x64 and Ubuntu 24.04 x64 in WSL 2. Native desktop tests run on private Xvfb and headless Wayland displays, never on the user's desktop. ARM64 and other distributions are not validated. Build on the oldest distribution you intend to support: a binary built on a newer glibc may not run on an older distribution.
 
 ## Build
 
@@ -12,7 +12,13 @@ Install the .NET 10 SDK and the native development dependencies. On Fedora, the 
 sudo dnf install clang gcc-c++ binutils pkgconf-pkg-config gtk3-devel webkit2gtk4.1-devel libnotify-devel libX11-devel zlib-devel
 ```
 
-From the repository root:
+On Ubuntu 24.04 (including WSL 2), install the native build dependencies with:
+
+```sh
+sudo apt-get install clang g++ binutils pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libnotify-dev libx11-dev zlib1g-dev
+```
+
+From a Linux filesystem checkout:
 
 ```sh
 dotnet publish src/Headroom/Headroom.csproj -c Release -r linux-x64 -o artifacts/linux-native

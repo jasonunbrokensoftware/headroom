@@ -2,9 +2,9 @@
 
 Headroom is a portable desktop dashboard for monitoring usage, reset times, and earned resets across any number of ChatGPT/Codex accounts. It uses a Vue interface in a native desktop window, backed by C# and .NET Native AOT.
 
-Windows x64 and Linux x64 builds share the same backend and Vue interface. The Linux port is validated on Fedora 45, with isolated X11 and Wayland desktop tests. Other Linux distributions have not yet been validated.
+Windows x64 and Linux x64 builds share the same backend and Vue interface. Linux builds are validated on Fedora 45 and Ubuntu 24.04 in WSL 2, with isolated X11 and Wayland desktop tests. Other Linux distributions have not yet been validated.
 
-Download the current [Windows EXE](https://github.com/jasonunbrokensoftware/headroom/releases/latest) or the [Linux 1.1 Flatpak](https://github.com/jasonunbrokensoftware/headroom/releases/tag/v1.1.0). Version 1.2 is released for Windows; the updated Linux package is pending. See the [Flatpak guide](docs/flatpak.md) for installation, Codex requirements, and importing portable data.
+Download the Windows EXE or Linux Flatpak from [GitHub Releases](https://github.com/jasonunbrokensoftware/headroom/releases/latest). Version 1.2.2 includes both platforms. See the [Flatpak guide](docs/flatpak.md) for installation, Codex requirements, and importing portable data.
 
 ## Features
 
