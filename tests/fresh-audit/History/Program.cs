@@ -14,13 +14,17 @@ internal static class FreshAudit {
   Check("history resumes immediately after a clock correction",()=>{
    var history=new UsageHistory(Path.Combine(root,"clock"));history.Record(account,U(t+15*86400),now.AddDays(10));history.Record(account,U(t+5*86400),now);history.Record(account,U(t+5*86400,49),now.AddMinutes(5));
    var read=history.Read(account,now.AddMinutes(5));Must(read.Points.Count>0,"new legitimate readings were suppressed by the future tail");Must(read.Intervals?.Count>0,"new coverage not collected");
+   Must(new UsageHistory(Path.Combine(root,"clock")).Read(account,now.AddMinutes(5)).Intervals?.Count>0,"clock recovery survives restart");
+   Must(File.Exists(Path.Combine(root,"clock","history",UsageHistory.Identity(account)+".quarantine.jsonl")),"future reading preserved in quarantine");
   });
   Check("a malformed observation does not disable intact history",()=>{
    var folder=Path.Combine(root,"malformed","history");Directory.CreateDirectory(folder);var key=UsageHistory.Identity(account);
    var good=JsonSerializer.Serialize(new UsageObservation(t-600,"prolite",U(t+86400)),AppJson.Default.UsageObservation);
    var missing="{\"at\":"+(t-300)+",\"plan\":\"prolite\"}";
    File.WriteAllText(Path.Combine(folder,key+".jsonl"),good+"\n"+missing+"\n");
-   var read=new UsageHistory(Path.Combine(root,"malformed")).Read(account,now);Must(read.Points.Count>0,"intact reading lost");
+   var manager=new UsageHistory(Path.Combine(root,"malformed"));var read=manager.Read(account,now);Must(read.Points.Count>0,"intact reading lost");
+   manager.Record(account,U(t+86400,49),now);Must(new UsageHistory(Path.Combine(root,"malformed")).Read(account,now).Points.Count>0,"valid history survives compaction and restart");
+   Must(File.ReadAllText(Path.Combine(folder,key+".quarantine.jsonl")).Contains(missing),"invalid original line preserved");
   });
   Check("full and non-full interval segmentation conserves covered time and consumption",()=>{
    var points=new[]{new UsageObservation(t-600,"prolite",U(t+86400,51)),new UsageObservation(t-300,"prolite",U(t+86400,50)),new UsageObservation(t,"prolite",U(t+86400,49))};

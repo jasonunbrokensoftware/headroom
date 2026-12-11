@@ -23,6 +23,8 @@ internal sealed class UsageHistory(string directory)
         public List<UsageObservation> Observations = [];
         public TokenHistory Tokens = new(null, null, null);
         public string? Error;
+        public string? IntegrityWarning;
+        public List<string> RejectedLines = [];
         public long LastCompacted;
         public DateTimeOffset LastTokenAttempt;
     }
@@ -42,8 +44,17 @@ internal sealed class UsageHistory(string directory)
         if (File.Exists(observationsFile))
             foreach (string line in File.ReadLines(observationsFile))
             {
-                try { if (JsonSerializer.Deserialize(line, AppJson.Default.UsageObservation) is { } point) entry.Observations.Add(point); }
-                catch (JsonException) { entry.Error = "Some saved history could not be read; intact readings were kept."; }
+                try
+                {
+                    var point = JsonSerializer.Deserialize(line, AppJson.Default.UsageObservation);
+                    if (Valid(point)) entry.Observations.Add(point!);
+                    else throw new JsonException("Invalid observation structure.");
+                }
+                catch (JsonException)
+                {
+                    entry.RejectedLines.Add(line);
+                    entry.IntegrityWarning = "Invalid saved readings were excluded; intact history is still available.";
+                }
             }
         entry.Observations = entry.Observations.OrderBy(p => p.At).DistinctBy(p => p.At).ToList();
         try
@@ -55,9 +66,15 @@ internal sealed class UsageHistory(string directory)
         entries[key] = entry;
         return entry;
     }
-    internal static Quota? Weekly(Usage usage)
+    private static bool Valid(UsageObservation? point) => point is { At: >= -62135596800 and < 253402300799, Usage.Quotas: not null } &&
+        point.Usage.Quotas.All(q => q is not null && (q.BucketId ?? q.Bucket) is not null &&
+            (q.Remaining is null || double.IsFinite(q.Remaining.Value) && q.Remaining >= 0 && q.Remaining <= 100)) &&
+        (point.Usage.Resets is null || point.Usage.Resets.All(r => r is not null));
+
+    internal static Quota? Weekly(Usage? usage)
     {
-        var quotas = usage.Quotas.Where(q => (q.BucketId ?? q.Bucket).Equals("codex", StringComparison.OrdinalIgnoreCase) && q.WindowMinutes == 10080).Take(2).ToArray();
+        if (usage?.Quotas is null) return null;
+        var quotas = usage.Quotas.Where(q => q is not null && string.Equals(q.BucketId ?? q.Bucket,"codex", StringComparison.OrdinalIgnoreCase) && q.WindowMinutes == 10080).Take(2).ToArray();
         return quotas.Length == 1 ? quotas[0] : null;
     }
     public void Record(AccountConfig account, Usage usage, DateTimeOffset time)
@@ -67,6 +84,24 @@ internal sealed class UsageHistory(string directory)
             string key = Identity(account);
             var entry = Get(key);
             long now = time.ToUnixTimeSeconds();
+            if (!Valid(new(now, account.Plan, usage))) throw new InvalidDataException("Invalid usage observation.");
+            // A clock correction must not let a future log tail suppress new
+            // monitoring. Preserve rejected/future records separately, then
+            // compact only valid chronological observations.
+            var future = entry.Observations.Where(p => p.At > now).ToList();
+            if (future.Count > 0)
+            {
+                entry.RejectedLines.AddRange(future.Select(p => JsonSerializer.Serialize(p, AppJson.Default.UsageObservation)));
+                entry.Observations.RemoveAll(p => p.At > now);
+                entry.IntegrityWarning = "Future-dated readings were quarantined after a clock correction; monitoring has resumed.";
+            }
+            if (entry.RejectedLines.Count > 0)
+            {
+                File.AppendAllLines(FileFor(key, ".quarantine.jsonl"), entry.RejectedLines);
+                entry.RejectedLines.Clear();
+                entry.LastCompacted = 0;
+            }
+            if (entry.LastCompacted > now) entry.LastCompacted = 0;
             var previous = entry.Observations.LastOrDefault();
             if (previous is not null && now - previous.At < 60) return;
             if (previous is not null && now - previous.At < 300 && previous.Plan == account.Plan &&
@@ -92,7 +127,8 @@ internal sealed class UsageHistory(string directory)
         lock (sync)
         {
             var entry = Get(Identity(account));
-            if (now - entry.LastTokenAttempt < TimeSpan.FromMinutes(15) || now - entry.Tokens.UpdatedAt < TimeSpan.FromMinutes(15)) return false;
+            if (entry.LastTokenAttempt <= now && now - entry.LastTokenAttempt < TimeSpan.FromMinutes(15) ||
+                entry.Tokens.UpdatedAt is DateTimeOffset updated && updated <= now && now - updated < TimeSpan.FromMinutes(15)) return false;
             entry.LastTokenAttempt = now;
             return true;
         }
@@ -132,7 +168,7 @@ internal sealed class UsageHistory(string directory)
             var points = entry.Observations.Where(p => p.At >= until - 90 * 86400 && p.At <= until)
                 .GroupBy(p => p.At / 900).Select(g => g.Last())
                 .Select(p => new HistoryPoint(p.At, Weekly(p.Usage)?.Remaining, p.Usage.ResetCount)).ToList();
-            return new(account.Id, key, entry.Tokens, points, Observe(entry.Observations, until - 30 * 86400, until), entry.Observations.FirstOrDefault()?.At, entry.Error,
+            return new(account.Id, key, entry.Tokens, points, Observe(entry.Observations, until - 30 * 86400, until), entry.Observations.FirstOrDefault(p => p.At <= until)?.At, entry.Error ?? entry.IntegrityWarning,
                 Intervals(entry.Observations, until - 30 * 86400, until));
         }
     }
