@@ -194,18 +194,21 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true) {
     limitedSearch:inventory.limited,ignoredResets:models.reduce((s,a)=>s+a.resets.length,0)-best.variant.reduce((s,a)=>s+a.resets.length,0)};
   if(models.length>1 && result.days<horizon-EPS) {
     let limited=false,visited=0;
-    // Every inventory subset receives the same deterministic search budget.
+    // Each variant gets a deterministic budget based only on its own complexity.
     // Adding an optional credit therefore retains every earlier candidate,
     // including the improved future-decision candidates (not just rollouts).
     for(const variant of inventory.variants) {
       const searchKey=JSON.stringify([variant,dailyRate,horizon],(_,v)=>v===Infinity?'Infinity':v);
       let search=searchCache.get(searchKey);
       if(!search) {
-        const breadth=beamSchedule(variant,dailyRate,horizon,{width:models.length<=3?128:48,maxStates:models.length<=3?60000:20000});
+        const creditCount=variant.reduce((sum,a)=>sum+a.resets.length,0);
+        const complexity=2**Math.max(0,creditCount-3);
+        const breadth=beamSchedule(variant,dailyRate,horizon,{width:models.length<=3?128:48,
+          maxStates:Math.max(2000,Math.floor((models.length<=3?60000:12000)/complexity))});
         search=breadth;
         if(!breadth.result || breadth.result.days<horizon-EPS) {
           for(const order of ['account','renewal']) {
-            const depth=searchSchedule(variant,dailyRate,horizon,{maxStates:order==='account'?(models.length<=2?300000:models.length===3?350000:25000):25000,maxMilliseconds:Infinity,order});
+            const depth=searchSchedule(variant,dailyRate,horizon,{maxStates:Math.max(2000,Math.floor((order==='account'?(models.length<=2?150000:models.length===3?(creditCount>=3?350000:50000):12000):12000)/complexity)),maxMilliseconds:Infinity,order});
             search={limited:search.limited||depth.limited,visited:search.visited+depth.visited,
               result:depth.result&&(!search.result||better(depth.result,search.result))?depth.result:search.result};
             if(search.result?.days>=horizon-EPS)break;
