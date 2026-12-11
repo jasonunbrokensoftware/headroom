@@ -44,4 +44,22 @@ await check('C2 a passed reset deadline invalidates a cached result',async()=>{
 await check('C3 explicit refresh retries a calculation after an error',async()=>{
  const f=fixture();f.app.api=async()=>({accounts:f.app.accounts,login:null});await f.app.requestForecasts();f.app.analysisError='Failed';const before=f.calls();await f.app.refreshAll();assert.ok(f.calls()>before);
 });
+await check('N1 changed inputs retry a failed calculation exactly once',async()=>{
+ const f=fixture(),run=f.client.run;let attempts=0;f.client.run=async payload=>{attempts++;if(attempts===1)throw Error('Synthetic error');return run(payload);};
+ await f.app.requestForecasts();await f.app.requestForecasts();assert.equal(attempts,1);
+ f.app.accounts[0].usage.quotas[0].remaining=40;await f.app.requestForecasts();await f.app.requestForecasts();assert.equal(attempts,2);assert.equal(f.app.analysisError,'');
+});
+await check('N2 a clock rollback supersedes an in-flight result',async()=>{
+ const f=fixture(),run=f.client.run;let release;
+ f.client.run=payload=>new Promise(resolve=>{release=()=>run(payload).then(resolve);});
+ const pending=f.app.requestForecasts();f.app.now-=6000;f.client.run=run;
+ await f.app.requestForecasts();const current=f.app.analysisResult;await release();await pending;
+ assert.equal(f.app.analysisResult,current);assert.equal(f.app.analysisResult.now,now-6000);
+});
+await check('N3 account reset counts share expiry, uncertainty and freshness rules',()=>{
+ const f=fixture(),a=f.app.accounts[0];a.usage.resetCount=2;a.usage.resets=[{id:'expired',resetType:'codexRateLimits',expiryKnown:true,expiresAt:now/1000-1}];
+ let inventory=f.app.resetInventory(a);assert.equal(inventory.count,1);assert.equal(inventory.unknown,1);assert.equal(inventory.resets.length,0);
+ a.usage.resets.push({id:'live',resetType:'codexRateLimits',expiryKnown:true,expiresAt:null});inventory=f.app.resetInventory(a);assert.equal(inventory.count,1);assert.equal(inventory.unknown,0);
+ f.app.now+=91000;assert.equal(f.app.resetInventory(a).count,null);
+});
 console.log(JSON.stringify({passed,failed}));process.exitCode=failed?1:0;

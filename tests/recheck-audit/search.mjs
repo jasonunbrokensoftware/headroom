@@ -16,7 +16,7 @@ if(process.env.HEADROOM_AUDIT_PART===undefined){
  const summary={cases:160,completed:rows.reduce((sum,r)=>sum+r.completed,0),skipped:rows.reduce((sum,r)=>sum+r.skipped,0),limited:rows.reduce((sum,r)=>sum+r.limited,0),misses:rows.flatMap(r=>r.misses)};
  await writeFile('.test-data/recheck-search-summary.json',JSON.stringify(summary,null,2));
  console.log(JSON.stringify({...summary,misses:summary.misses.map(({i,days,reference,limitedSearch})=>({i,days,reference,limitedSearch}))}));
- process.exit(summary.misses.length?1:0);
+ process.exit(summary.misses.length||summary.skipped?1:0);
 }
 const selected=i=>i%4===Number(process.env.HEADROOM_AUDIT_PART);
 let seed=0x8d21a761;const rnd=n=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return Math.floor(seed/4294967296*n);};
@@ -27,7 +27,7 @@ for(let i=0;i<160;i++){
  if(!selected(i))continue;
  const models=input.map((a,j)=>({id:String(j),capacity:a.c/4,balance:a.b/4,next:a.n===null?Infinity:a.n/4,pendingWindow:a.n===null,availableAt:0,resetAllowed:true,resets:a.e.map(t=>t/4)}));
  const actual=planUsage(models,1,14);replay(models,actual.steps,1,actual.days);if(actual.limitedSearch)limited++;
- let reference;try{reference=oracle(input);}catch(error){if(error.message==='oracle budget'){skipped++;continue;}throw error;}
+ let reference;try{reference=oracle(input,56,2000000);}catch(error){if(error.message==='oracle budget'){skipped++;continue;}throw error;}
  replayGrid(input,reference);completed++;
  if(actual.days+1e-6<reference.end/4)misses.push({i,input,days:actual.days,reference:reference.end/4,limitedSearch:actual.limitedSearch,referencePath:reference.path,productionSteps:actual.steps});
 }
