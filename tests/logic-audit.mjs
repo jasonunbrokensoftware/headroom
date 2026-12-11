@@ -1,3 +1,5 @@
+import {caseWorkers} from './case-workers.mjs';
+const checkCase=await caseWorkers(import.meta.url);
 import assert from 'node:assert/strict';
 import {verifySchedule} from './audit-schedule-verifier.mjs';
 import {planUsage,prepareUsage,fullResets} from '../src/Headroom/wwwroot/usage-strategy.js';
@@ -97,11 +99,11 @@ check('A9: an additional optional reset must not worsen the recommendation searc
  const after=planUsage(extra,2.2);
  assert.ok(after.days>=before.days-1e-7,`extra reset lowers forecast from ${before.days} to ${after.days} days, although the old plan remains feasible`);
 });
-check('C6: 200 seeded proposed schedules conserve allowance and are feasible',()=>{
+check('C6: assigned seeded schedules conserve allowance and are feasible (50 of 200)',()=>{
  let seed=411;const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/2**32);
  for(let i=0;i<200;i++) {
   const input=Array.from({length:1+Math.floor(rand()*4)},(_,j)=>({id:String(j),capacity:[1,2,5][Math.floor(rand()*3)],balance:rand(),next:.05+rand()*6,resets:Array.from({length:Math.floor(rand()*3)},()=>.01+rand()*12),availableAt:0}));
-  const rate=.2+rand()*4,result=planUsage(input,rate);assert.notEqual(result.days,null,'planner must return a usable result for this valid fixture');verifySchedule(input,rate,result);
+  const rate=.2+rand()*4;if(!checkCase(i))continue;const result=planUsage(input,rate);assert.notEqual(result.days,null,'planner must return a usable result for this valid fixture');verifySchedule(input,rate,result);
  }
 });
 check('A10: unknown service permission cannot certify an account as usable',()=>{
