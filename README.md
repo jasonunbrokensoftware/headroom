@@ -4,7 +4,7 @@ Headroom is a portable desktop dashboard for monitoring usage, reset times, and 
 
 Windows x64 and Linux x64 builds share the same backend and Vue interface. Linux builds are validated on Fedora 45 and Ubuntu 24.04 in WSL 2, with isolated X11 and Wayland desktop tests. Other Linux distributions have not yet been validated.
 
-Download the Windows EXE or Linux Flatpak from [GitHub Releases](https://github.com/jasonunbrokensoftware/headroom/releases/latest). Version 1.2.6 includes both platforms. See the [Flatpak guide](docs/flatpak.md) for installation, Codex requirements, and importing portable data.
+Download the Windows EXE or Linux Flatpak from [GitHub Releases](https://github.com/jasonunbrokensoftware/headroom/releases/latest). Version 1.2.7 includes both platforms. See the [Flatpak guide](docs/flatpak.md) for installation, Codex requirements, and importing portable data.
 
 ## Features
 
