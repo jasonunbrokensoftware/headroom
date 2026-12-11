@@ -95,7 +95,7 @@ internal sealed class AccountManager : IAsyncDisposable
         {
             if (!entries.ContainsKey(e.Config.Id) || e.SigningUp) { e.Gate.Release(); return; }
         }
-        lock (sync) e.View = e.View with { Busy = true, Error = null };
+        lock (sync) e.View = e.View with { Busy = true };
         try
         {
             await workers.WaitAsync();
@@ -116,12 +116,15 @@ internal sealed class AccountManager : IAsyncDisposable
                         UpdatedAt = sameAccount && signedIn ? e.View.UpdatedAt : null };
                 }
                 var usage = signedIn ? UsageParser.Parse(await rpc.CallAsync("account/rateLimits/read")) : null;
-                lock (sync) e.View = e.View with { Usage = usage, UpdatedAt = DateTimeOffset.UtcNow };
+                var observedAt = DateTimeOffset.UtcNow;
+                if (usage?.AccountId is string reported && e.Config.WorkspaceId is string expected && reported != expected)
+                    throw new InvalidDataException("Usage was returned for a different workspace. Refresh or sign in again.");
                 if (signedIn && usage is not null)
                 {
                     try
                     {
-                        history.Record(e.Config, usage, DateTimeOffset.UtcNow);
+                        history.Record(e.Config, usage, observedAt);
+                        usage = history.WithWindowState(e.Config, usage);
                         if (history.NeedsTokens(e.Config, DateTimeOffset.UtcNow))
                             history.ImportTokens(e.Config, await rpc.CallAsync("account/usage/read"), DateTimeOffset.UtcNow);
                     }
@@ -131,6 +134,7 @@ internal sealed class AccountManager : IAsyncDisposable
                         catch { } // A history storage failure must not invalidate a successful live reading.
                     }
                 }
+                lock (sync) e.View = e.View with { Usage = usage, UpdatedAt = observedAt, Error = null };
             }
             finally { workers.Release(); }
         }

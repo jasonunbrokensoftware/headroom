@@ -9,9 +9,10 @@ public record TokenDay(string Date, long Tokens);
 public record TokenHistory(List<TokenDay>? Days, long? LifetimeTokens, DateTimeOffset? UpdatedAt);
 public record UsageObservation(long At, string? Plan, Usage Usage);
 public record HistoryPoint(long At, double? Remaining, int? Resets);
+public record ObservedInterval(long Start, long End, string? Plan, double ConsumedPercent);
 public record ObservedDay(string Date, string? Plan, double ConsumedPercent, long CoveredSeconds);
 public record AccountHistory(string AccountId, string Identity, TokenHistory Tokens, List<HistoryPoint> Points,
-    List<ObservedDay> ObservedDays, long? StartedAt, string? Error);
+    List<ObservedDay> ObservedDays, long? StartedAt, string? Error, List<ObservedInterval>? Intervals = null);
 public record HistoryView(List<AccountHistory> Accounts);
 
 // Account-wide service readings, stored next to the EXE. No chat content or credentials.
@@ -127,42 +128,79 @@ internal sealed class UsageHistory(string directory)
         {
             string key = Identity(account);
             var entry = Get(key);
-            var points = entry.Observations.Where(p => p.At >= now.ToUnixTimeSeconds() - 90 * 86400)
+            long until = now.ToUnixTimeSeconds();
+            var points = entry.Observations.Where(p => p.At >= until - 90 * 86400 && p.At <= until)
                 .GroupBy(p => p.At / 900).Select(g => g.Last())
                 .Select(p => new HistoryPoint(p.At, Weekly(p.Usage)?.Remaining, p.Usage.ResetCount)).ToList();
-            return new(account.Id, key, entry.Tokens, points, Observe(entry.Observations, now.ToUnixTimeSeconds() - 30 * 86400), entry.Observations.FirstOrDefault()?.At, entry.Error);
+            return new(account.Id, key, entry.Tokens, points, Observe(entry.Observations, until - 30 * 86400, until), entry.Observations.FirstOrDefault()?.At, entry.Error,
+                Intervals(entry.Observations, until - 30 * 86400, until));
         }
     }
-    internal static List<ObservedDay> Observe(IReadOnlyList<UsageObservation> points, long since)
+    public Usage WithWindowState(AccountConfig account, Usage usage)
     {
-        var result = new Dictionary<(string Date, string? Plan), (double Used, long Seconds)>();
+        lock (sync)
+        {
+            var week = Weekly(usage);
+            if (week is null) return usage;
+            string state = "anchored";
+            if (week.Remaining == 100)
+            {
+                var recent = Get(Identity(account)).Observations.TakeLast(6).ToArray();
+                var last = recent.LastOrDefault();
+                bool moving = last is not null && recent.Any(p => last.At - p.At <= 600 && p.At < last.At &&
+                    Weekly(p.Usage) is { Remaining: 100, ResetsAt: long previous } && previous > p.At &&
+                    week.ResetsAt is long current && current > last.At && previous != current);
+                state = moving ? "pending" : "unknown";
+            }
+            return usage with { Quotas = usage.Quotas.Select(q => q == week ? q with { WindowState = state } : q).ToList() };
+        }
+    }
+
+    // Expose the actual coverage needed to measure pooled demand on common time.
+    // Equal-rate adjacent intervals are compacted without filling any gaps.
+    internal static List<ObservedInterval> Intervals(IReadOnlyList<UsageObservation> points, long since, long until)
+    {
+        var result = new List<ObservedInterval>();
         for (int i = 1; i < points.Count; i++)
         {
             var before = points[i - 1]; var after = points[i];
-            if (before.At < since || after.At <= before.At || after.At - before.At > 600) continue;
+            if (after.At <= since || after.At > until || after.At <= before.At || after.At - before.At > 600 ||
+                before.Usage is null || after.Usage is null) continue;
             var a = Weekly(before.Usage); var b = Weekly(after.Usage);
             string? plan = b?.Plan ?? after.Plan;
-            if (a?.Remaining is not double start || b?.Remaining is not double end || start < end ||
+            if (a?.Remaining is not double start || b?.Remaining is not double end || !double.IsFinite(start) || !double.IsFinite(end) ||
+                start < end || end < 0 || start > 100 ||
                 (a.Plan ?? before.Plan) != plan || before.Usage.ResetCount != after.Usage.ResetCount) continue;
             bool sameWindow = a.ResetsAt is long reset && reset == b.ResetsAt && reset > after.At;
-            // Before first use, Codex can move a full allowance's estimated reset
-            // forward on every poll. Those 100% -> 100% readings are observed idle
-            // time, not thousands of new usage periods. Reconstruct this from the
-            // existing append log; do not rewrite history or infer across gaps.
+            // A moving full-window estimate still represents monitored idle time.
             bool idleFullWindow = start == 100 && end == 100 &&
                 a.ResetsAt is long beforeReset && beforeReset > before.At &&
                 b.ResetsAt is long afterReset && afterReset > after.At;
             if (!sameWindow && !idleFullWindow) continue;
-            // Include zero-use time, even on an exhausted account. Otherwise switching
-            // between accounts would inflate each account's rate and double-count demand.
-            long cursor = before.At;
-            while (cursor < after.At)
+            long begin = Math.Max(since, before.At);
+            double used = (start - end) * (after.At - begin) / (after.At - before.At);
+            var interval = new ObservedInterval(begin, after.At, plan, used);
+            if (result.LastOrDefault() is { } previous && previous.End == begin && previous.Plan == plan &&
+                Math.Abs(previous.ConsumedPercent / (previous.End - previous.Start) - used / (after.At - begin)) < 1e-12)
+                result[^1] = previous with { End = after.At, ConsumedPercent = previous.ConsumedPercent + used };
+            else result.Add(interval);
+        }
+        return result;
+    }
+
+    internal static List<ObservedDay> Observe(IReadOnlyList<UsageObservation> points, long since, long until = long.MaxValue)
+    {
+        var result = new Dictionary<(string Date, string? Plan), (double Used, long Seconds)>();
+        foreach (var interval in Intervals(points, since, until))
+        {
+            long cursor = interval.Start;
+            while (cursor < interval.End)
             {
                 var date = DateTimeOffset.FromUnixTimeSeconds(cursor);
-                long finish = Math.Min(after.At, new DateTimeOffset(date.UtcDateTime.Date.AddDays(1), TimeSpan.Zero).ToUnixTimeSeconds());
-                var key = (date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), plan);
+                long finish = Math.Min(interval.End, new DateTimeOffset(date.UtcDateTime.Date.AddDays(1), TimeSpan.Zero).ToUnixTimeSeconds());
+                var key = (date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), interval.Plan);
                 var current = result.GetValueOrDefault(key);
-                result[key] = (current.Used + (start - end) * (finish - cursor) / (after.At - before.At), current.Seconds + finish - cursor);
+                result[key] = (current.Used + interval.ConsumedPercent * (finish - cursor) / (interval.End - interval.Start), current.Seconds + finish - cursor);
                 cursor = finish;
             }
         }

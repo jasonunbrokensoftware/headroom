@@ -36,6 +36,12 @@ internal static class HistoryTests
         var recovered = UsageHistory.Observe(idle, 0);
         check(recovered.Sum(d => d.CoveredSeconds) == 421 * 60 && recovered.Sum(d => d.ConsumedPercent) == 1,
             "Moving estimated reset dates at 100 percent preserve idle history before first use");
+        var intervals = UsageHistory.Intervals(idle, now.ToUnixTimeSeconds(), now.AddHours(8).ToUnixTimeSeconds());
+        check(intervals.Count == 2 && intervals.Sum(p => p.End-p.Start) == 421*60 && intervals.Sum(p=>p.ConsumedPercent)==1,
+            "Coverage intervals compact monitored idle time without losing consumed usage");
+        var bounded = UsageHistory.Intervals(idle, now.AddMinutes(10).ToUnixTimeSeconds(), now.AddMinutes(20).ToUnixTimeSeconds());
+        check(bounded.Sum(p=>p.End-p.Start)==600 && bounded.All(p=>p.End<=now.AddMinutes(20).ToUnixTimeSeconds()),
+            "Future readings and time outside the requested coverage are excluded");
         var changedActive = UsageHistory.Observe([
             new(now.ToUnixTimeSeconds(), "prolite", Usage(60)),
             new(now.AddMinutes(1).ToUnixTimeSeconds(), "prolite", Usage(50, reset + 3600))], 0);
@@ -52,6 +58,8 @@ internal static class HistoryTests
         check(rebuilt.ObservedDays.Sum(d => d.CoveredSeconds) == 421 * 60 &&
             originalLog.SequenceEqual(File.ReadAllBytes(Path.Combine(directory, "history", saved))),
             "Existing saved history is reconstructed across moving full-window estimates without rewriting the log");
+        var state = new UsageHistory(directory).WithWindowState(identity, Usage(100, now.AddHours(7).AddDays(7).ToUnixTimeSeconds()));
+        check(state.Quotas[0].WindowState=="pending", "Moving full-window estimates retain first-use state");
         File.Delete(Path.Combine(directory, "history", saved));
         store.Record(identity, Usage(50), now);
         store.Record(identity, Usage(50), now.AddMinutes(1));

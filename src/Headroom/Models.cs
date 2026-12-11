@@ -8,10 +8,10 @@ public record LoginInput(bool DeviceCode = false);
 public record Message(string Text);
 public record InstanceInfo(string Url);
 public record Quota(string Bucket, string Window, double? Remaining, long? ResetsAt, string? LimitReached,
-    string? BucketId = null, long? WindowMinutes = null, string? Slot = null, string? Plan = null);
-public record ResetCredit(string? Title, long? ExpiresAt, string? Id = null, string? ResetType = null);
+    string? BucketId = null, long? WindowMinutes = null, string? Slot = null, string? Plan = null, bool? SpendControlReached = null, string? WindowState = null);
+public record ResetCredit(string? Title, long? ExpiresAt, string? Id = null, string? ResetType = null, bool ExpiryKnown = false);
 public record Usage(List<Quota> Quotas, int? ResetCount, List<ResetCredit>? Resets,
-    double? CreditBalance = null, bool CreditsUnlimited = false, bool? OrdinaryUsageAllowed = null);
+    double? CreditBalance = null, bool CreditsUnlimited = false, bool? OrdinaryUsageAllowed = null, string? AccountId = null);
 public record LoginInfo(string AccountId, string Url, string? Code);
 public record AccountView(string Id, string Name, string? Email, string Workspace, string? WorkspaceId, string? Plan, bool SignedIn,
     bool Busy, Usage? Usage, DateTimeOffset? UpdatedAt, string? Error);
@@ -79,9 +79,9 @@ internal static class UsageParser
                     10080 => "Weekly", > 0 when minutes % 1440 == 0 => $"{minutes / 1440}-day",
                     > 0 when minutes % 60 == 0 => $"{minutes / 60}-hour", > 0 => $"{minutes}-minute", _ => fallback
                 };
-                double? remaining = w.Field("usedPercent").TryDouble() is double used ? Math.Clamp(100 - used, 0, 100) : null;
+                double? remaining = w.Field("usedPercent").TryDouble() is double used && used >= 0 ? Math.Max(100 - used, 0) : null;
                 quotas.Add(new(bucket.Field("limitName").Text() ?? id, window, remaining,
-                    w.Field("resetsAt").Number(), bucket.Field("rateLimitReachedType").Text(), id, minutes, field, bucket.Field("planType").Text()));
+                    w.Field("resetsAt").Number(), bucket.Field("rateLimitReachedType").Text(), id, minutes, field, bucket.Field("planType").Text(), bucket.Field("spendControlReached").ValueKind switch { JsonValueKind.True => true, JsonValueKind.False => false, _ => null }));
             }
         }
         var buckets = result.Field("rateLimitsByLimitId");
@@ -90,12 +90,12 @@ internal static class UsageParser
         else if (result.Field("rateLimits") is var bucket && bucket.Present())
             AddBucket(bucket.Field("limitId").Text() ?? "codex", bucket);
         var resets = result.Field("rateLimitResetCredits");
-        int? count = resets.Field("availableCount").Number() is long n ? checked((int)n) : null;
+        int? count = resets.Field("availableCount").Number() is long n && n >= 0 && n <= int.MaxValue ? (int)n : null;
         List<ResetCredit>? credits = null;
         if (resets.Field("credits") is var details && details.ValueKind == JsonValueKind.Array)
             credits = details.EnumerateArray().Where(c => c.Field("status").Text() == "available")
                 .Select(c => new ResetCredit(c.Field("title").Text(), c.Field("expiresAt").Number(),
-                    c.Field("id").Text(), c.Field("resetType").Text())).ToList();
+                    c.Field("id").Text(), c.Field("resetType").Text(), c.Field("expiresAt").ValueKind == JsonValueKind.Null || c.Field("expiresAt").Number() is not null)).ToList();
         var main = buckets.Field("codex");
         if (!main.Present()) main = result.Field("rateLimits");
         var balance = main.Field("credits");
@@ -103,7 +103,7 @@ internal static class UsageParser
             System.Globalization.CultureInfo.InvariantCulture, out double number) && double.IsFinite(number) && number >= 0 ? number : null;
         if (creditBalance is null && balance.Field("hasCredits").ValueKind == JsonValueKind.False) creditBalance = 0;
         bool? allowed = result.Field("ordinaryUsageAllowed").ValueKind switch { JsonValueKind.True => true, JsonValueKind.False => false, _ => null };
-        return new(quotas, count, credits, creditBalance, balance.Field("unlimited").ValueKind == JsonValueKind.True, allowed);
+        return new(quotas, count, credits, creditBalance, balance.Field("unlimited").ValueKind == JsonValueKind.True, allowed, result.Field("accountId").Text());
     }
 
     private static double? TryDouble(this JsonElement e) => e.ValueKind == JsonValueKind.Number &&
