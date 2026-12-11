@@ -1,9 +1,24 @@
 import { createApp } from './vue.js';
 import { summarizeUsage, isAccountLoading, accountIdentity, historyBinding } from './usage-totals.js';
-import { forecastUsage, historySeries, plotHistory, historyColor } from './usage-history.js';
+import { historySeries, plotHistory, historyColor } from './usage-history.js';
 import { themes, resolveTheme } from './appearance.js';
 import { afterFirstPaint } from './startup.js';
 import { recommendUsage } from './usage-priority.js';
+import { ForecastClient } from './forecast-client.js';
+
+let forecastClient=null;
+const forecastKey = app => JSON.stringify([app.accounts.map(a=>[historyBinding(a),a.historyIdentity,a.plan,a.signedIn,a.error,a.updatedAt,a.usage]),app.historyRevision,app.historyAt,app.historyAccount,app.paceMultiplier,app.includeResets]);
+const unavailableForecast = (message,status='unavailable') => ({status,message,rate:null,days:null,points:[],steps:[],early:false});
+function shownForecast(app,kind) {
+  if(app.connectionError||app.historyError||app.stopped)return unavailableForecast('Reconnect and refresh history for a current forecast.');
+  if(app.analysisError)return unavailableForecast(app.analysisError);
+  if(!app.analysisResult || app.analysisKey!==forecastKey(app) || app.now>=app.analysisExpires)
+    return unavailableForecast('Calculating the account strategy…','learning');
+  const result=app.analysisResult[kind],elapsed=Math.max(0,(app.now-app.analysisResult.now)/86400000),shift=n=>Number.isFinite(n)?Math.max(0,n-elapsed):n;
+  return {...result,days:result.days==null?null:shift(result.days),recovery:shift(result.recovery),
+    steps:result.steps?.map(s=>({...s,day:shift(s.day),until:shift(s.until),resetExpiresAt:shift(s.resetExpiresAt),displaced:shift(s.displaced),nextRefill:shift(s.nextRefill)})),
+    points:result.points.map(p=>({...p,day:shift(p.day)}))};
+}
 
 const initial = location.hash.slice(1);
 if (initial) { sessionStorage.setItem('session', initial); history.replaceState(null, '', '/'); }
@@ -17,26 +32,28 @@ createApp({
     themeSaving: false, themeError: '', themePosition: {left:0,top:0},
     about: null, aboutLoading: false, aboutError: '', aboutLinkError: '', aboutLinkUrl: '',
     histories: [], historyLoaded: false, historyBusy: false, historyError: '', historyRevision: '', historyWanted: '', accountRequest: 0, historyAt: Date.now(),
+    analysisResult:null,analysisKey:'',analysisPendingKey:'',analysisExpires:0,analysisBusy:false,analysisError:'',analysisGeneration:0,
     historyAccount: 'all', historyDays: 30, historyMetric: 'remaining', paceMultiplier: 1, includeResets: true }),
   computed: { overview() { return summarizeUsage(this.accounts, this.now); },
     recommendation() {
       if (this.stopped || this.connectionError) return {status:'unavailable', next:null, order:[], excluded:[], warnings:[]};
+      if(!this.historyError && (!this.historyLoaded || this.analysisBusy))return {status:'loading',next:null,order:[],excluded:[],warnings:[]};
       const forecast = !this.historyError && this.historyLoaded ? this.overviewForecast : null;
-      return recommendUsage(this.accounts, this.now, forecast?.rate, forecast);
+      return recommendUsage(this.accounts, this.now, forecast?.first ? forecast.rate : null, forecast);
     },
     currentTheme() { return resolveTheme(this.theme); },
     iconUrl() { return '/headroom-' + this.theme + '.svg'; },
     visibleAccounts() { const query=this.accountQuery.trim().toLowerCase(); return this.accounts.filter(a=>[a.email,a.workspace,this.planName(a.plan)].some(value=>value?.toLowerCase().includes(query))); },
     monitorLabel() { return this.stopped ? 'Monitoring stopped' : this.connectionError ? 'Disconnected' : !this.loaded ? 'Connecting…' : !this.accounts.length ? 'Ready to connect' : this.overview.fresh<this.overview.accounts ? 'Accounts need attention' : 'Monitoring'; },
-    overviewForecast() { return this.connectionError || this.historyError || this.stopped ? {status:'unavailable',message:'Reconnect and refresh history for a current forecast.',rate:null,days:null,points:[]} : forecastUsage(this.accounts, this.histories, this.now); },
-    overviewForecastLoading() { return (!this.historyLoaded && !this.historyError) || this.accounts.some(isAccountLoading); },
+    overviewForecast() { return shownForecast(this,'overview'); },
+    overviewForecastLoading() { return !this.historyError && !this.connectionError && ((!this.historyLoaded) || this.analysisBusy || this.accounts.some(isAccountLoading)); },
     overviewForecastReady() { return ['covered','shortage'].includes(this.overviewForecast.status); },
     accountColors() { return Object.fromEntries(this.accounts.map((account,index)=>[account.id,historyColor(index,this.currentTheme.chart)])); },
     totalsLoading() { return !this.loaded || this.overview.pending > 0; },
     historyAccounts() { return this.historyAccount === 'all' ? this.accounts : this.accounts.filter(a => a.id === this.historyAccount); },
-    forecastLoading() { return !this.historyLoaded || this.historyAccounts.some(isAccountLoading); },
+    forecastLoading() { return !this.historyError && !this.connectionError && (!this.historyLoaded || this.analysisBusy || this.historyAccounts.some(isAccountLoading)); },
     tokenHistoryLoading() { return this.historyAccounts.some(a => (a.busy || this.historyBusy) && !this.histories.find(h=>h.accountId===a.id)?.tokens?.updatedAt); },
-    forecast() { return this.connectionError || this.historyError || this.stopped ? {status:'unavailable',message:'Reconnect and refresh history for a current forecast.',rate:null,days:null,points:[]} : forecastUsage(this.historyAccounts, this.histories, this.now, Number(this.paceMultiplier), this.includeResets); },
+    forecast() { return shownForecast(this,'detail'); },
     forecastReady() { return ['covered','shortage'].includes(this.forecast.status); },
     tokenPlot() { return plotHistory(historySeries(this.historyAccounts,this.histories,this.historyAt,Number(this.historyDays),'tokens',this.accounts,this.currentTheme.chart),this.historyAt,Number(this.historyDays),'tokens'); },
     balancePlot() { return plotHistory(historySeries(this.historyAccounts,this.histories,this.historyAt,Number(this.historyDays),this.historyMetric,this.accounts,this.currentTheme.chart),this.historyAt,Number(this.historyDays),this.historyMetric); },
@@ -45,7 +62,33 @@ createApp({
       const points=this.forecast.points, max=Math.max(1,...points.map(p=>p.value));
       return {max,d:points.map((p,i)=>`${i?'L':'M'}${(10+p.day/30*880).toFixed(2)},${(100-p.value/max*88).toFixed(2)}`).join(' ')};
     } },
+  watch: {
+    accounts:'requestForecasts',histories:'requestForecasts',historyAccount:'requestForecasts',paceMultiplier:'requestForecasts',includeResets:'requestForecasts',
+    connectionError:'requestForecasts',historyError:'requestForecasts',historyLoaded:'requestForecasts',
+    now(){if(this.now>=this.analysisExpires && !this.analysisBusy && !this.analysisError)this.requestForecasts();}
+  },
   methods: {
+    async requestForecasts() {
+      if(!forecastClient)return;
+      if(this.stopped || this.connectionError || this.historyError || !this.historyLoaded || this.accounts.some(isAccountLoading)) {
+        this.analysisGeneration++;forecastClient.cancel();this.analysisResult=null;this.analysisBusy=false;this.analysisPendingKey='';return;
+      }
+      const key=forecastKey(this);
+      if(key===this.analysisPendingKey || key===this.analysisKey && this.now<this.analysisExpires && !this.analysisError)return;
+      const generation=++this.analysisGeneration;
+      this.analysisBusy=true;this.analysisError='';this.analysisPendingKey=key;
+      const payload=JSON.parse(JSON.stringify({accounts:this.accounts,histories:this.histories,now:this.now,activity:{account:this.historyAccount,multiplier:Number(this.paceMultiplier),resets:this.includeResets}}));
+      try {
+        const result=await forecastClient.run(payload);
+        if(generation!==this.analysisGeneration || key!==forecastKey(this))return;
+        const deadlines=this.accounts.flatMap(a=>[Date.parse(a.updatedAt)+90000,...(a.usage?.quotas||[]).map(q=>q.resetsAt*1000),...(a.usage?.resets||[]).map(r=>r.expiresAt*1000)]).filter(t=>Number.isFinite(t)&&t>payload.now);
+        const firstEvents=[result.overview,result.detail].flatMap(f=>[f.steps?.[0]?.until,f.recovery]).filter(t=>Number.isFinite(t)&&t>0).map(t=>payload.now+t*86400000);
+        this.analysisExpires=Math.min(payload.now+60000,...deadlines,...firstEvents);
+        this.analysisResult=result;this.analysisKey=key;
+      }
+      catch(e){if(generation===this.analysisGeneration && e.name!=='AbortError'){this.analysisResult=null;this.analysisError=e.message;}}
+      finally {if(generation===this.analysisGeneration){this.analysisBusy=false;this.analysisPendingKey='';}}
+    },
     prioritySummary(item) {
       if (item.action === 'redeem') return 'Redeem one full reset in Codex, then refresh Headroom.';
       if (item.summary) return item.summary;
@@ -164,7 +207,7 @@ createApp({
     async cancelLogin() { await this.action(() => this.api('/login/cancel', 'POST')); },
     async openLogin() { await this.action(() => this.api('/login/open', 'POST')); },
     async copyLink() { try { await navigator.clipboard.writeText(this.login.url); this.copyStatus = 'Link copied. Paste it into the browser profile you want.'; } catch { this.copyStatus = 'Select the sign-in link above and press Ctrl+C to copy it.'; } },
-    async refreshAll() { if (!this.loaded) { this.loading = true; await this.load(); return; } this.refreshing = true; await this.action(() => this.api('/refresh', 'POST')); this.refreshing = false; },
+    async refreshAll() { this.analysisError='';this.analysisExpires=0;this.requestForecasts();if (!this.loaded) { this.loading = true; await this.load(); return; } this.refreshing = true; await this.action(() => this.api('/refresh', 'POST')); this.refreshing = false; },
     windowAction(action, details = {}) { window.external?.sendMessage?.(JSON.stringify({ action, ...details })); },
     titleDown(event) { if (event.button !== 0) return; event.preventDefault(); this.windowAction(event.detail === 2 ? 'maximize' : 'drag', { x: Math.round(event.screenX), y: Math.round(event.screenY) }); },
     resizeDown(event, edge) { if (event.button === 0) this.windowAction('resize', { edge, x: Math.round(event.screenX), y: Math.round(event.screenY) }); },
@@ -198,7 +241,9 @@ createApp({
       return (days ? days+'d ' : '')+(hours ? hours+'h ' : '')+(rest || (!days&&!hours) ? rest+'m' : '');
     }
   },
+  beforeUnmount(){forecastClient?.cancel();clearInterval(this.poll);clearInterval(this.clock);},
   mounted() {
+    forecastClient=new ForecastClient();
     document.getElementById('boot-status')?.remove();
     window.external?.receiveMessage?.(message => {
       if (message === 'window:maximized') this.maximized = true;

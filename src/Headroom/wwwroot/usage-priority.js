@@ -16,7 +16,7 @@ export function recommendUsage(accounts,nowMs,dailyRate=null,forecast=null) {
     plan=forecast?.first ? forecast : planUsage(prepared.entries.map(e=>e.model),dailyRate);
     result.planned=!!plan?.first;
   }
-  if(plan?.limitedSearch) result.warnings.push({id:'search',text:'A large reset inventory uses a limited search. This is the best strategy found, not a guaranteed optimum.'});
+  if(plan?.limitedSearch) result.warnings.push({id:'search',text:'The strategy search reached its limit. This is the best strategy found, not a guaranteed optimum.'});
   for(const e of entries) {
     const {account,week,resets}=e;
     const action=plan?.first?.id===account.id?plan.first.action:e.usable?'use':'redeem';
