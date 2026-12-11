@@ -14,7 +14,7 @@ public record Usage(List<Quota> Quotas, int? ResetCount, List<ResetCredit>? Rese
     double? CreditBalance = null, bool CreditsUnlimited = false, bool? OrdinaryUsageAllowed = null, string? AccountId = null);
 public record LoginInfo(string AccountId, string Url, string? Code);
 public record AccountView(string Id, string Name, string? Email, string Workspace, string? WorkspaceId, string? Plan, bool SignedIn,
-    bool Busy, Usage? Usage, DateTimeOffset? UpdatedAt, string? Error);
+    bool Busy, Usage? Usage, DateTimeOffset? UpdatedAt, string? Error, string? HistoryIdentity = null);
 public record DashboardView(List<AccountView> Accounts, LoginInfo? Login);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = false)]

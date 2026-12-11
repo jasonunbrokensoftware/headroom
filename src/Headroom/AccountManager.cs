@@ -9,7 +9,7 @@ internal sealed class AccountManager : IAsyncDisposable
         public AccountConfig Config = config;
         public bool SigningUp;
         public AccountView View = new(config.Id, AccountIdentity.Name(config), config.Email, AccountIdentity.Workspace(config),
-            config.WorkspaceId, config.Plan, false, false, null, null, null);
+            config.WorkspaceId, config.Plan, false, false, null, null, null, UsageHistory.Identity(config));
         public readonly SemaphoreSlim Gate = new(1, 1);
     }
     private sealed record PendingLogin(Entry Entry, CodexRpc Rpc, string LoginId, LoginInfo Info, bool NewAccount);
@@ -111,7 +111,7 @@ internal sealed class AccountManager : IAsyncDisposable
                         e.Config.WorkspaceName == identity.WorkspaceName;
                     if (signedIn && e.Config != identity) { e.Config = identity; Save(); }
                     e.View = e.View with { Name = AccountIdentity.Name(e.Config), Email = e.Config.Email,
-                        Workspace = AccountIdentity.Workspace(e.Config), WorkspaceId = e.Config.WorkspaceId, Plan = e.Config.Plan,
+                        Workspace = AccountIdentity.Workspace(e.Config), WorkspaceId = e.Config.WorkspaceId, Plan = e.Config.Plan, HistoryIdentity = UsageHistory.Identity(e.Config),
                         SignedIn = signedIn, Usage = sameAccount && signedIn ? e.View.Usage : null,
                         UpdatedAt = sameAccount && signedIn ? e.View.UpdatedAt : null };
                 }

@@ -10,14 +10,27 @@ export const isFresh = (account, now) => !!(account.signedIn && account.usage &&
   Number.isFinite(Date.parse(account.updatedAt)) && now - Date.parse(account.updatedAt) >= -5000 && now - Date.parse(account.updatedAt) <= 90000);
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 const fraction = value => Math.max(0, Math.min(100, value)) / 100;
-const identity = account => {
-  const workspace = account.workspaceId || (account.workspace && account.workspace !== 'Workspace unavailable' ? account.workspace : null);
-  return account.email && workspace ? JSON.stringify([account.email.toLowerCase(), workspace]) : account.id;
+// Personal workspaces have one identity per email. Only bridge a missing
+// routing ID when exactly one known personal workspace matches; never merge
+// two explicit IDs or similarly named business workspaces.
+export const accountIdentity = (account, accounts = []) => {
+  const email=account.email?.trim().toLowerCase();
+  if(!email) return JSON.stringify(['profile',account.id]);
+  if(account.workspaceId) return JSON.stringify([email,'workspace',account.workspaceId]);
+  const personal=a=>a.workspace==='Personal' && ['free','go','plus','prolite','pro','promax'].includes(a.plan);
+  if(personal(account)) {
+    const known=[...new Set(accounts.filter(a=>a.email?.trim().toLowerCase()===email && personal(a) && a.workspaceId).map(a=>a.workspaceId))];
+    if(known.length===1) return JSON.stringify([email,'workspace',known[0]]);
+    if(!known.length) return JSON.stringify([email,'personal']);
+  }
+  return JSON.stringify(['unconfirmed',account.id]);
 };
+export const historyBinding = account => JSON.stringify([account.id,account.email?.trim().toLowerCase()??null,account.workspaceId??null,account.workspaceId?null:account.workspace??null]);
+export const identityUncertain = (account,accounts) => accountIdentity(account,accounts).startsWith('["unconfirmed",');
 export function uniqueAccounts(accounts, now) {
   const unique = new Map();
   for (const account of accounts) {
-    const key = identity(account), previous = unique.get(key);
+    const key = accountIdentity(account, accounts), previous = unique.get(key);
     if (!previous || Number(isFresh(account, now)) > Number(isFresh(previous, now)) ||
       (isFresh(account, now) === isFresh(previous, now) && (Date.parse(account.updatedAt) || 0) > (Date.parse(previous.updatedAt) || 0)))
       unique.set(key, account);
@@ -36,7 +49,11 @@ export function fullResets(usage, now) {
     if(previous && (previous.resetType!==r.resetType || previous.expiresAt!==r.expiresAt || previous.expiryKnown!==r.expiryKnown)) seen.set(r.id,{id:r.id});
     else if(!previous) seen.set(r.id,r);
   }
-  const details=[...seen.values()], expired=Math.min(usage.resetCount,details.filter(r=>finite(r.expiresAt)&&r.expiresAt<=now).length);
+  const details=[...seen.values()];
+  // An impossible detail/count combination is not proof that every reset is
+  // gone. Keep it unknown until a coherent service snapshot arrives.
+  if(details.length>usage.resetCount) return {resets:[],unknown:Math.max(1,usage.resetCount),count:null,expired:0,conflict:true};
+  const expired=Math.min(usage.resetCount,details.filter(r=>finite(r.expiresAt)&&r.expiresAt<=now).length);
   const count=usage.resetCount-expired;
   const resets=details.filter(r=>r.resetType==='codexRateLimits' && r.expiryKnown!==false &&
     (r.expiresAt===null || (finite(r.expiresAt)&&r.expiresAt>now)))
@@ -57,6 +74,7 @@ export function summarizeUsage(accounts, now) {
       resetCount: null, valuedResets: 0, reason: null };
     rows.push(row);
     if (!isFresh(account, now)) { row.reason = isAccountLoading(account) ? 'Checking account' : 'No current usage'; result.excluded++; continue; }
+    if(identityUncertain(account,accounts)) {row.reason='Workspace identity unconfirmed';result.excluded++;continue;}
     const usage = account.usage;
     const main = (usage.quotas || []).filter(q => (q.bucketId || q.bucket || '').toLowerCase() === 'codex');
     const weekly = main.filter(q => q.windowMinutes === 10080 || (!q.windowMinutes && q.window === 'Weekly'));
@@ -85,7 +103,7 @@ export function summarizeUsage(accounts, now) {
     if (!weight || !quota || (!finite(quota.remaining) || quota.remaining<0 || quota.remaining>100) || (quota.resetsAt != null && quota.resetsAt <= now / 1000)) {
       row.reason = !weight ? 'Plan capacity not verified' : 'Weekly balance unavailable';
       result.excluded++;
-      result.unvaluedResets += row.resetCount ?? 0;
+      result.unvaluedResets += inventory.unknown + eligible;
       continue;
     }
     row.weekly = weight * fraction(quota.remaining) / capacityPolicy.referenceWeight;
@@ -93,13 +111,13 @@ export function summarizeUsage(accounts, now) {
     else if(usage.ordinaryUsageAllowed==null) row.reason="Usage permission unavailable";
     // A verified full reset restores UP TO one weekly allowance on that account.
     // Consume the existing allowance first; early redemption discards headroom.
-    row.banked = resetCount === null || (row.resetCount > 0 && eligible === 0) ? null : weight * eligible / capacityPolicy.referenceWeight;
+    row.banked = inventory.count === null || (inventory.unknown > 0 && eligible === 0) ? null : weight * eligible / capacityPolicy.referenceWeight;
     row.valuedResets = eligible;
     result.weekly = (result.weekly ?? 0) + row.weekly;
     if (row.banked !== null) result.banked = (result.banked ?? 0) + row.banked;
     result.reporting++;
     result.valuedResets += eligible;
-    result.unvaluedResets += Math.max(0, (row.resetCount ?? 0) - eligible);
+    result.unvaluedResets += inventory.unknown;
     if (finite(quota.resetsAt)) result.nextReset = Math.min(result.nextReset ?? Infinity, quota.resetsAt);
   }
   if (result.weekly !== null && result.banked !== null) result.potential = result.weekly + result.banked;

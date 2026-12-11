@@ -1,4 +1,4 @@
-import { capacityPolicy, uniqueAccounts, isFresh, isAccountLoading, fullResets } from './usage-totals.js';
+import { capacityPolicy, uniqueAccounts, isFresh, isAccountLoading, fullResets, identityUncertain } from './usage-totals.js';
 
 export const DAY = 86400, EPS = 1e-8;
 const finite = Number.isFinite;
@@ -16,6 +16,7 @@ export function prepareUsage(accounts, nowMs) {
   for (const account of selected) {
     const omit = reason => excluded.push({id:account.id,email:account.email || account.name,reason});
     if (!isFresh(account,nowMs)) { omit('Refresh or sign in for a current reading.'); continue; }
+    if(identityUncertain(account,accounts)) {omit('Confirm the workspace identity before combining this account.');continue;}
     const usage = account.usage, quotas = (usage.quotas || []).filter(mainQuota);
     if (!quotas.length || quotas.some(q => !finite(q.remaining) || q.remaining<0 || q.remaining>100)) { omit('Main allowance is unavailable.'); continue; }
     if (quotas.some(q => finite(q.resetsAt) && q.resetsAt <= now)) { omit('A refill is due; waiting for a confirmed balance.'); continue; }
@@ -38,7 +39,8 @@ export function prepareUsage(accounts, nowMs) {
       balance:Math.max(0,Math.min(100,week.remaining))/100*capacity,
       next:week.remaining===100 && week.windowState!=='anchored'?Infinity:finite(week.resetsAt)?(week.resetsAt-now)/DAY:Infinity, availableAt,
       pendingWindow:week.remaining===100 && week.windowState!=='anchored',
-      uncertainWindow:week.remaining===100 && week.windowState!=='pending' && week.windowState!=='anchored',
+      unknownWeeklyClock:!finite(week.resetsAt),
+      uncertainWindow:!finite(week.resetsAt) || (week.remaining===100 && week.windowState!=='pending' && week.windowState!=='anchored'),
       resetClearsBlock:short.filter(q=>q.remaining<=0).every(covered), resetAllowed:covered(week),
       shortEligibleUntil:Math.max(0,...short.filter(q=>covered(q)&&q.remaining<80).map(q=>finite(q.resetsAt)?(q.resetsAt-now)/DAY:EPS)),
       useDeadline:Math.min(Infinity,...short.filter(q=>q.remaining>0 && finite(q.resetsAt)).map(q=>(q.resetsAt-now)/DAY)),

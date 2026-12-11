@@ -1,5 +1,5 @@
 import { createApp } from './vue.js';
-import { summarizeUsage, isAccountLoading } from './usage-totals.js';
+import { summarizeUsage, isAccountLoading, accountIdentity, historyBinding } from './usage-totals.js';
 import { forecastUsage, historySeries, plotHistory, historyColor } from './usage-history.js';
 import { themes, resolveTheme } from './appearance.js';
 import { afterFirstPaint } from './startup.js';
@@ -16,7 +16,7 @@ createApp({
     themes, theme: resolveTheme(document.documentElement.dataset.theme).id, themeOpen: false,
     themeSaving: false, themeError: '', themePosition: {left:0,top:0},
     about: null, aboutLoading: false, aboutError: '', aboutLinkError: '', aboutLinkUrl: '',
-    histories: [], historyLoaded: false, historyBusy: false, historyError: '', historyRevision: '', historyAt: Date.now(),
+    histories: [], historyLoaded: false, historyBusy: false, historyError: '', historyRevision: '', historyWanted: '', accountRequest: 0, historyAt: Date.now(),
     historyAccount: 'all', historyDays: 30, historyMetric: 'remaining', paceMultiplier: 1, includeResets: true }),
   computed: { overview() { return summarizeUsage(this.accounts, this.now); },
     recommendation() {
@@ -28,7 +28,7 @@ createApp({
     iconUrl() { return '/headroom-' + this.theme + '.svg'; },
     visibleAccounts() { const query=this.accountQuery.trim().toLowerCase(); return this.accounts.filter(a=>[a.email,a.workspace,this.planName(a.plan)].some(value=>value?.toLowerCase().includes(query))); },
     monitorLabel() { return this.stopped ? 'Monitoring stopped' : this.connectionError ? 'Disconnected' : !this.loaded ? 'Connecting…' : !this.accounts.length ? 'Ready to connect' : this.overview.fresh<this.overview.accounts ? 'Accounts need attention' : 'Monitoring'; },
-    overviewForecast() { return forecastUsage(this.accounts, this.histories, this.now); },
+    overviewForecast() { return this.connectionError || this.historyError || this.stopped ? {status:'unavailable',message:'Reconnect and refresh history for a current forecast.',rate:null,days:null,points:[]} : forecastUsage(this.accounts, this.histories, this.now); },
     overviewForecastLoading() { return (!this.historyLoaded && !this.historyError) || this.accounts.some(isAccountLoading); },
     overviewForecastReady() { return ['covered','shortage'].includes(this.overviewForecast.status); },
     accountColors() { return Object.fromEntries(this.accounts.map((account,index)=>[account.id,historyColor(index,this.currentTheme.chart)])); },
@@ -36,7 +36,7 @@ createApp({
     historyAccounts() { return this.historyAccount === 'all' ? this.accounts : this.accounts.filter(a => a.id === this.historyAccount); },
     forecastLoading() { return !this.historyLoaded || this.historyAccounts.some(isAccountLoading); },
     tokenHistoryLoading() { return this.historyAccounts.some(a => (a.busy || this.historyBusy) && !this.histories.find(h=>h.accountId===a.id)?.tokens?.updatedAt); },
-    forecast() { return forecastUsage(this.historyAccounts, this.histories, this.now, Number(this.paceMultiplier), this.includeResets); },
+    forecast() { return this.connectionError || this.historyError || this.stopped ? {status:'unavailable',message:'Reconnect and refresh history for a current forecast.',rate:null,days:null,points:[]} : forecastUsage(this.historyAccounts, this.histories, this.now, Number(this.paceMultiplier), this.includeResets); },
     forecastReady() { return ['covered','shortage'].includes(this.forecast.status); },
     tokenPlot() { return plotHistory(historySeries(this.historyAccounts,this.histories,this.historyAt,Number(this.historyDays),'tokens',this.accounts,this.currentTheme.chart),this.historyAt,Number(this.historyDays),'tokens'); },
     balancePlot() { return plotHistory(historySeries(this.historyAccounts,this.histories,this.historyAt,Number(this.historyDays),this.historyMetric,this.accounts,this.currentTheme.chart),this.historyAt,Number(this.historyDays),this.historyMetric); },
@@ -60,23 +60,40 @@ createApp({
     },
     async load() {
       if (this.stopped) return;
+      const request=this.accountRequest=(this.accountRequest||0)+1;
       try {
-        const state = await this.api('/accounts'); this.accounts = state.accounts; this.now = Date.now(); this.login = state.login; this.loaded = true; this.connectionError = '';
+        const state=await this.api('/accounts');
+        if(request!==this.accountRequest || this.stopped)return;
+        const previous=new Map(this.accounts.map(a=>[a.id,historyBinding(a)]));
+        const changed=state.accounts.some(a=>previous.get(a.id)!==historyBinding(a));
+        this.histories=(this.histories||[]).filter(h=>state.accounts.some(a=>a.id===h.accountId && previous.get(a.id)===historyBinding(a) && (!a.historyIdentity||a.historyIdentity===h.identity)));
+        if(changed)this.historyRevision='';
+        this.accounts=state.accounts;this.now=Date.now();this.login=state.login;this.loaded=true;this.connectionError='';
         if (!this.accounts.length) { this.activeView='overview'; this.accountQuery=''; }
         if (this.accountMenu && !this.accounts.some(a=>a.id===this.accountMenu)) this.accountMenu=null;
         if (this.historyAccount !== 'all' && !this.accounts.some(a=>a.id===this.historyAccount)) this.historyAccount='all';
-        const revision=this.accounts.map(a=>[a.id,a.email,a.workspaceId,a.updatedAt,a.busy].join(':')).join('|');
-        if (revision !== this.historyRevision || !this.historyLoaded) { this.historyRevision=revision; this.loadHistory(); }
+        const revision=JSON.stringify(this.accounts.map(a=>[historyBinding(a),a.historyIdentity,a.updatedAt,a.busy]));
+        this.historyWanted=revision;
+        if(revision!==this.historyRevision || !this.historyLoaded)this.loadHistory();
       }
-      catch (e) { this.connectionError = 'Unable to reach the monitor. ' + e.message; }
-      finally { this.loading = false; }
+      catch(e) {if(request===this.accountRequest)this.connectionError='Unable to reach the monitor. '+e.message;}
+      finally {if(request===this.accountRequest)this.loading=false;}
     },
     async loadHistory() {
-      if (this.historyBusy || !this.loaded || this.stopped) return;
+      if(this.historyBusy || !this.loaded || this.stopped)return;
       this.historyBusy=true;
-      try { const result=await this.api('/history'); this.histories=result.accounts; this.historyAt=Date.now(); this.historyLoaded=true; this.historyError=''; }
-      catch { this.historyError='History could not be loaded. Current account readings are still available.'; }
-      finally { this.historyBusy=false; }
+      const revision=this.historyWanted, bindings=new Map(this.accounts.map(a=>[a.id,historyBinding(a)]));
+      try {
+        const result=await this.api('/history');
+        if(this.stopped || revision!==this.historyWanted || this.accounts.some(a=>bindings.get(a.id)!==historyBinding(a)))return;
+        this.histories=result.accounts.filter(h=>this.accounts.some(a=>a.id===h.accountId && (!a.historyIdentity || a.historyIdentity===h.identity)));
+        this.historyRevision=revision;this.historyAt=Date.now();this.historyLoaded=true;this.historyError='';
+      }
+      catch {this.historyError='History could not be loaded. Current account readings are still available.';}
+      finally {
+        this.historyBusy=false;
+        if(!this.stopped && revision!==this.historyWanted)this.loadHistory();
+      }
     },
     switchView(view) { this.activeView=view; this.accountMenu=null; this.closeThemeMenu(); this.$nextTick(()=>{ const content=document.querySelector('.content'); if(content) content.scrollTop=0; }); },
     showHistory(account = null) { this.historyAccount=account?.id || 'all'; this.paceMultiplier=1; this.includeResets=true; this.switchView('activity'); },
@@ -155,7 +172,7 @@ createApp({
     isLoading: isAccountLoading,
     needsSignIn(a) { return !this.isLoading(a) && ((!a.signedIn && !!a.updatedAt) || /\b401\b|\bunauthorized\b|\bnot (?:logged|signed) in\b|\b(?:token|session|credentials?)\b.{0,30}\b(?:expired|invalid|revoked)\b|\b(?:expired|invalid|revoked)\b.{0,30}\b(?:token|session|credentials?)\b|\brefresh_token_(?:expired|reused|invalidated)\b|\bre-?authenticate\b/i.test(a.error || '')); },
     accountStatus(a) { return this.isLoading(a) ? 'Checking…' : a.busy ? 'Refreshing…' : this.needsSignIn(a) ? 'Sign in needed' : this.isStale(a) ? 'Stale' : a.error ? 'Unavailable' : a.usage?.ordinaryUsageAllowed === false ? 'Limit reached' : a.usage?.ordinaryUsageAllowed == null ? 'Usage unconfirmed' : 'Connected'; },
-    duplicate(a) { return a.signedIn && a.email && this.accounts.some(b => b.id !== a.id && b.signedIn && b.email?.toLowerCase() === a.email.toLowerCase() && (a.workspaceId && b.workspaceId ? a.workspaceId === b.workspaceId : a.workspace !== 'Workspace unavailable' && a.workspace === b.workspace)); },
+    duplicate(a) { return a.signedIn && this.accounts.some(b=>b.id!==a.id && b.signedIn && accountIdentity(a,this.accounts)===accountIdentity(b,this.accounts)); },
     planName(plan) { return ({free:'Free', go:'Go', plus:'Plus', pro:'Pro 200', prolite:'Pro 100', promax:'Pro 500', team:'Team', business:'Business', enterprise:'Enterprise', ent26:'Enterprise', edu:'Edu', unknown:'Unknown plan'})[plan] || (plan || 'Unknown plan').replaceAll('_', ' '); },
     amount(value) { return value == null ? 'Unavailable' : new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value); },
     compact(value) { return new Intl.NumberFormat(undefined,{notation:'compact',maximumFractionDigits:1}).format(value); },

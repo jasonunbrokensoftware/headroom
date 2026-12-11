@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 import {planUsage,prepareUsage} from '../../src/Headroom/wwwroot/usage-strategy.js';
-import {summarizeUsage,fullResets,isAccountLoading} from '../../src/Headroom/wwwroot/usage-totals.js';
+import {summarizeUsage,fullResets,isAccountLoading,accountIdentity,historyBinding} from '../../src/Headroom/wwwroot/usage-totals.js';
 import {forecastUsage,commonPace} from '../../src/Headroom/wwwroot/usage-history.js';
 import {recommendUsage} from '../../src/Headroom/wwwroot/usage-priority.js';
 import {replay} from './ledger.mjs';
@@ -31,7 +31,7 @@ await check('ledger control rejects expired redemption',()=>assert.throws(()=>re
 await check('ledger control rejects redemption at exactly 80 percent',()=>assert.throws(()=>replay([{id:'a',capacity:1,balance:.8,next:1,availableAt:0,resets:[2]}],[{id:'a',spendingId:'a',action:'redeem',day:0,until:.1}],1,.1),/threshold/));
 await check('ledger control rejects use of a displaced automatic refill',()=>assert.throws(()=>replay([{id:'a',capacity:1,balance:0,next:.5,availableAt:0,resets:[2]}],[{id:'a',spendingId:'a',action:'redeem',day:0,until:.6},{id:'a',spendingId:'a',action:'use',day:.6,until:1.6}],1,1.6),/overspending/));
 let source=await readFile(new URL('../../src/Headroom/wwwroot/app.js',import.meta.url),'utf8');source=source.replace(/^import .*;\r?\n/gm,'');let config;
-vm.runInNewContext(source,{createApp:c=>(config=c,{mount(){}}),location:{hash:''},sessionStorage:{getItem:()=>''},isAccountLoading,recommendUsage,forecastUsage});
+vm.runInNewContext(source,{createApp:c=>(config=c,{mount(){}}),location:{hash:''},sessionStorage:{getItem:()=>''},isAccountLoading,accountIdentity,historyBinding,recommendUsage,forecastUsage});
 await check('D1 duplicate warning agrees with aggregate counting',()=>{
  const a=account(),b={...a,id:'copy',workspaceId:null},ctx={accounts:[a,b]};
  assert.ok(config.methods.duplicate.call(ctx,a));

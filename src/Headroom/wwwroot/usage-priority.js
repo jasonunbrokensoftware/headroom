@@ -50,7 +50,7 @@ export function recommendUsage(accounts,nowMs,dailyRate=null,forecast=null) {
     if(action==='redeem' && week?.remaining>0 && week.remaining<100)
       row.caution=(row.caution?row.caution+' ':'')+'The remaining weekly allowance is discarded when this reset restores it to full.';
     if(e.model?.uncertainWindow)
-      row.caution=(row.caution?row.caution+' ':'')+'The full allowance has no confirmed running weekly clock. Its forecast assumes the period starts with use.';
+      row.caution=(row.caution?row.caution+' ':'')+(e.model.unknownWeeklyClock?'The weekly refill time is unknown. This scenario does not assume an automatic refill before the remaining balance runs out.':'The full allowance has no confirmed running weekly clock. Its forecast assumes the period starts with use.');
     result.order.push(row);
   }
   if(plan?.first) result.order.sort((a,b)=>Number(b.id===plan.first.id)-Number(a.id===plan.first.id));

@@ -8,6 +8,7 @@ const weekly = account => {
   const quotas = (account.usage?.quotas || []).filter(q => (q.bucketId || q.bucket || '').toLowerCase() === 'codex' && q.windowMinutes === 10080);
   return quotas.length === 1 ? quotas[0] : null;
 };
+const matchingHistory = (account,histories) => histories.find(h=>h.accountId===account.id && (!account.historyIdentity || h.identity===account.historyIdentity));
 const dateKey = seconds => new Date(seconds * 1000).toISOString().slice(0, 10);
 
 // Intersection of actual monitored intervals, never the sum of unrelated sample
@@ -15,7 +16,7 @@ const dateKey = seconds => new Date(seconds * 1000).toISOString().slice(0, 10);
 export function commonPace(accounts,histories,now,lookback=7) {
   const end=now/1000, since=end-lookback*DAY, events=[];
   for(let id=0;id<accounts.length;id++) {
-    const rows=histories.find(h=>h.accountId===accounts[id].id)?.intervals;
+    const rows=matchingHistory(accounts[id],histories)?.intervals;
     if(!Array.isArray(rows)) return null;
     let previous=-Infinity;
     for(const row of rows) {
@@ -86,7 +87,7 @@ export function forecastUsage(accounts, histories, now, multiplier = 1, useReset
     const entry = prepared.entries.find(e=>e.account.id===account.id);
     if (!entry?.model)
       return {...result,status:'unavailable',message:'A current, supported weekly balance is needed for every selected account.'};
-    const history = histories.find(h=>h.accountId===account.id);
+    const history = matchingHistory(account,histories);
     const pace = measurePace(account,history,now);
     if (!pace || pace.rate === null) return {...result,hours:pace?.hours||0,waitSeconds:pace?.waitSeconds,
       message:pace?.waitSeconds != null
@@ -105,7 +106,7 @@ export function forecastUsage(accounts, histories, now, multiplier = 1, useReset
   const base = {...result,rate,hours:pooled?.hours??Math.min(...paces.map(p=>p.hours)),
     early:!pooled && (selected.length>1 || paces.some(p=>p.method!=='observed')),
     coverage:pooled?'common':selected.length>1?'mixed':'single',retained:pooled?.retained??paces.some(p=>p.retained),
-    uncertainWindow:models.some(m=>m.uncertainWindow),shortWindows,unknownResets,exhausted};
+    unknownWeeklyClock:models.some(m=>m.unknownWeeklyClock),uncertainWindow:models.some(m=>m.uncertainWindow),shortWindows,unknownResets,exhausted};
   if (!(rate>0)) return {...base,status:'quiet',message:'No consumption pace measured yet'};
   const forecast = planUsage(models,rate,30,useResets);
   const faster = planUsage(models,rate*1.5,30,useResets);
@@ -118,7 +119,7 @@ export const historyColor = (index, palette = colors) => palette[Math.max(0,inde
 export function historySeries(accounts, histories, now, days, metric, paletteAccounts = accounts, palette = colors) {
   const selected = uniqueAccounts(accounts,now), cutoff = now/1000-days*DAY;
   return selected.map(account=>{
-    const history=histories.find(h=>h.accountId===account.id);
+    const history=matchingHistory(account,histories);
     const points=metric==='tokens' ? (history?.tokens?.days||[]).map(d=>({at:Date.parse(d.date+'T00:00:00Z')/1000,value:d.tokens})) :
       (history?.points||[]).map(p=>({at:p.at,value:metric==='resets'?p.resets:p.remaining}));
     return {id:account.id,label:account.email||account.name,color:historyColor(paletteAccounts.findIndex(a=>a.id===account.id),palette),

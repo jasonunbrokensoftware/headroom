@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {summarizeUsage,accountIdentity,fullResets} from '../src/Headroom/wwwroot/usage-totals.js';
+import {forecastUsage} from '../src/Headroom/wwwroot/usage-history.js';
+const now=Date.parse('2026-12-11T20:00:00Z'),second=now/1000;
+const a={id:'a',email:'same@example.test',workspace:'Personal',workspaceId:'one',plan:'prolite',signedIn:true,error:null,updatedAt:new Date(now).toISOString(),historyIdentity:'one-history',usage:{ordinaryUsageAllowed:true,resetCount:0,resets:[],quotas:[{bucketId:'codex',windowMinutes:10080,remaining:50,resetsAt:second+86400}]}};
+const missing={...a,id:'missing',workspaceId:null},other={...a,id:'other',workspaceId:'two'};
+assert.equal(summarizeUsage([a,missing],now).reporting,1);
+assert.equal(summarizeUsage([a,other],now).reporting,2);
+const ambiguous=summarizeUsage([a,other,missing],now);assert.equal(ambiguous.reporting,2);assert.equal(ambiguous.excluded,1);assert.equal(ambiguous.partial,true);
+const business={...missing,plan:'business',workspace:'Sales'},business2={...business,id:'another'};assert.notEqual(accountIdentity(business,[business,business2]),accountIdentity(business2,[business,business2]));
+const wrong={accountId:'a',identity:'another-account-history',intervals:[{start:second-86400,end:second,plan:'prolite',consumedPercent:75}]};
+const forecast=forecastUsage([a],[wrong],now);assert.equal(forecast.early,true);assert.notEqual(forecast.rate,.75);
+const conflict=fullResets({resetCount:0,resets:[{id:'live',resetType:'codexRateLimits',expiryKnown:true,expiresAt:second+86400}]},second);assert.equal(conflict.count,null);assert.ok(conflict.unknown>0);
+console.log('PASS shared identity resolution, ambiguous routing exclusions, server-bound history, and contradictory zero reset counts');
