@@ -1,9 +1,10 @@
 import {createServer} from 'node:http';
-import {readFile,writeFile} from 'node:fs/promises';
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import path from 'node:path';
 const {chromium}=await import(pathToFileURL(path.join(process.env.HEADROOM_PLAYWRIGHT_PATH,'index.mjs')).href);
 const root=path.resolve('src/Headroom/wwwroot');
+await mkdir('.test-data',{recursive:true});
 let offline=false,historyFailed=false;
 const now=Date.now(),sec=now/1000;
 const account={id:'a',email:'a@example.test',workspaceId:'a',workspace:'Personal',name:'Test account',plan:'prolite',signedIn:true,busy:false,error:null,updatedAt:new Date(now).toISOString(),usage:{ordinaryUsageAllowed:true,resetCount:0,resets:[],quotas:[{bucketId:'codex',window:'Weekly',windowMinutes:10080,remaining:50,resetsAt:sec+86400,windowState:'anchored'}]}};

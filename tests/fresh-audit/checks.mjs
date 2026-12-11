@@ -28,6 +28,8 @@ for(const f of fixtures){
 }
 await check('ledger control rejects impossible overspending',()=>assert.throws(()=>replay([{id:'a',capacity:1,balance:.1,next:7,availableAt:0,resets:[]}],[{id:'a',spendingId:'a',action:'use',day:0,until:1}],1,1),/overspending/));
 await check('ledger control rejects expired redemption',()=>assert.throws(()=>replay([{id:'a',capacity:1,balance:0,next:7,availableAt:0,resets:[0]}],[{id:'a',spendingId:'a',action:'redeem',day:0,until:1}],1,1),/unexpired/));
+await check('ledger control rejects redemption at exactly 80 percent',()=>assert.throws(()=>replay([{id:'a',capacity:1,balance:.8,next:1,availableAt:0,resets:[2]}],[{id:'a',spendingId:'a',action:'redeem',day:0,until:.1}],1,.1),/threshold/));
+await check('ledger control rejects use of a displaced automatic refill',()=>assert.throws(()=>replay([{id:'a',capacity:1,balance:0,next:.5,availableAt:0,resets:[2]}],[{id:'a',spendingId:'a',action:'redeem',day:0,until:.6},{id:'a',spendingId:'a',action:'use',day:.6,until:1.6}],1,1.6),/overspending/));
 let source=await readFile(new URL('../../src/Headroom/wwwroot/app.js',import.meta.url),'utf8');source=source.replace(/^import .*;\r?\n/gm,'');let config;
 vm.runInNewContext(source,{createApp:c=>(config=c,{mount(){}}),location:{hash:''},sessionStorage:{getItem:()=>''},isAccountLoading,recommendUsage,forecastUsage});
 await check('D1 duplicate warning agrees with aggregate counting',()=>{

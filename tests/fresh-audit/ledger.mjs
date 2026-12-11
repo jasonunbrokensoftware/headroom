@@ -8,7 +8,7 @@ export function replay(models,steps,rate,end){
   const target=a.find(x=>x.id===s.id),work=a.find(x=>x.id===s.spendingId);assert.ok(target&&work);
   if(s.action==='redeem'){
    assert.notEqual(target.resetAllowed,false,'unsupported reset');assert.ok(target.resets.length,'no unexpired credit');
-   assert.ok(target.balance<.8*target.capacity+epsilon || target.availableAt>s.day+epsilon || (target.shortEligibleUntil??0)>s.day,'redemption threshold');
+   assert.ok(target.balance<.8*target.capacity-1e-9 || target.availableAt>s.day+epsilon || (target.shortEligibleUntil??0)>s.day,'redemption threshold');
    assert.ok(target.availableAt<=s.day+epsilon||target.resetClearsBlock,'reset cannot clear block');
    target.resets.shift();if(target.balance<target.capacity-epsilon){target.balance=target.capacity;target.next=Infinity;target.pendingWindow=true;}
    target.availableAt=s.day;target.shortEligibleUntil=0;
