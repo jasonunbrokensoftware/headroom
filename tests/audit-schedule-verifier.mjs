@@ -18,10 +18,10 @@ export function verifySchedule(initial,rate,result) {
     if(step.action==='redeem') {
       assert.ok(target.resets.length,'redemption needs an unexpired reset');
       assert.ok(target.resetAllowed!==false,'reset cannot restore this quota');
-      assert.ok(target.balance/target.capacity<.8 || (target.availableAt>time && target.resetClearsBlock),'manual redemption needs a covered allowance below 80%');
+      assert.ok(target.balance/target.capacity<.8 || (target.shortEligibleUntil??0)>time || (target.availableAt>time && target.resetClearsBlock),'manual redemption needs a covered allowance below 80%');
       assert.ok(target.availableAt<=time+eps || target.resetClearsBlock,'reset cannot remove an uncovered restriction');
       if(target.balance<target.capacity-eps){gained+=target.capacity-target.balance;target.balance=target.capacity;target.next=Infinity;target.pending=true;}
-      target.resets.shift();target.availableAt=time;redemptions++;
+      target.resets.shift();target.availableAt=time;target.shortEligibleUntil=0;redemptions++;
     }else assert.equal(step.action,'use');
     const spending=accounts.find(a=>a.id===step.spendingId);
     assert.ok(spending && spending.availableAt<=time+eps,'spending account is blocked');

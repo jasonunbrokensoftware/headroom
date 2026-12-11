@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import {prepareUsage,planUsage} from '../src/Headroom/wwwroot/usage-strategy.js';
 import { recommendUsage } from '../src/Headroom/wwwroot/usage-priority.js';
 const now = Date.parse('2026-12-09T18:00:00Z'), sec = now / 1000, H = 3600;
 const quota = (left, hours, minutes = 10080) => ({ bucketId:'codex', window:minutes === 10080 ? 'Weekly' : '5 hours',
-  windowMinutes:minutes, remaining:left, resetsAt:hours === null ? null : sec + hours * H });
+  windowMinutes:minutes, windowState:'anchored', remaining:left, resetsAt:hours === null ? null : sec + hours * H });
 const account = (id, left = 50, hours = 48, expires = [], plan = 'prolite') => ({id,email:id+'@example.com',workspace:'Personal',
   workspaceId:id,plan,signedIn:true,updatedAt:new Date(now).toISOString(),error:null,
   usage:{ordinaryUsageAllowed:left>0,quotas:[quota(left,hours)],resetCount:expires.length,
@@ -17,11 +18,13 @@ a=account('a',50,100,[10]); b=account('b',80,6);
 assert.equal(choose([a,b]).next.id,'b','Without a pace, follow confirmed deadlines');
 assert.equal(choose([a,b],2).next.id,'b','Preserve the earlier automatic refill when it gives a better complete schedule');
 assert.equal(choose([a,b],2).order.find(r=>r.id==='a').kind,'expiry');
-assert.equal(choose([a,b],2).order.find(r=>r.id==='a').startBy,sec+4*H);
+assert.equal(choose([a,b],2).order.find(r=>r.id==='a').startBy,null);
+assert.ok(choose([a,b],2).order.find(r=>r.id==='a').redeemAt>sec);
 a=account('a',50,100,[24,24,24]);
 const several=choose([a],1).next;
-assert.equal(several.expiringCount,3); assert.equal(several.startBy,sec-36*H); assert.equal(several.atRisk,true);
-console.log('PASS reset lead time, multiple credits, and insufficient-time warning');
+const severalPlan=planUsage(prepareUsage([a],now).entries.map(e=>e.model),1);
+assert.equal(several.expiringCount,severalPlan.steps.filter(s=>s.action==='redeem').length); assert.equal(several.startBy,null); assert.equal(several.atRisk,false);
+console.log('PASS reset explanations and timing come from the selected schedule');
 a=account('a',40,2,[10]);
 assert.equal(choose([a],1).next.kind,'refill','Upcoming weekly renewal precedes later credit planning');
 assert.equal(choose([account('a',0,24,[12]),b]).next.id,'b','Preserve banked resets when ordinary usage is available');
@@ -35,7 +38,7 @@ console.log('PASS manual redemption, final-hour urgency, and scheduled renewal p
 a=account('a',50,24,[1]); a.usage.quotas.push(quota(0,2,300)); a.usage.ordinaryUsageAllowed=false;
 assert.equal(choose([a]).next,null,'Pro weekly reset cannot unblock a 5-hour limit');
 a.plan='plus'; assert.equal(choose([a]).next.action,'redeem');
-assert.match(choose([a]).next.caution,/unspent/);
+assert.match(choose([a]).next.caution,/discarded/);
 a.usage.quotas[0].limitReached='workspace_owner_credits_depleted'; assert.equal(choose([a]).next,null);
 a=account('a',50,24);a.usage.ordinaryUsageAllowed=false;assert.equal(choose([a]).next,null);
 a=account('a',50,24);a.usage.quotas.push({...quota(0,1),bucketId:'separate-model'});assert.equal(choose([a]).next.id,'a');

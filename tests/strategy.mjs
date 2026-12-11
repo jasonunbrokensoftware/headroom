@@ -5,7 +5,7 @@ import {recommendUsage} from '../src/Headroom/wwwroot/usage-priority.js';
 const now=Date.parse('2026-12-11T18:00:00Z'), DAY=86400;
 const model=(id,balance,next,resets=[])=>({id,capacity:1,balance,next,resets,availableAt:0});
 const account=m=>({id:m.id,email:m.id+'@example.com',workspace:'Personal',workspaceId:m.id,plan:'prolite',signedIn:true,updatedAt:new Date(now).toISOString(),error:null,
-  usage:{ordinaryUsageAllowed:m.balance>0,quotas:[{bucketId:'codex',window:'Weekly',windowMinutes:10080,remaining:m.balance*100,resetsAt:now/1000+m.next*DAY}],resetCount:m.resets.length,
+  usage:{ordinaryUsageAllowed:m.balance>0,quotas:[{bucketId:'codex',window:'Weekly',windowMinutes:10080,windowState:'anchored',remaining:m.balance*100,resetsAt:now/1000+m.next*DAY}],resetCount:m.resets.length,
     resets:m.resets.map((d,i)=>({id:m.id+i,resetType:'codexRateLimits',expiresAt:Number.isFinite(d)?now/1000+d*DAY:null}))}});
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,`${a} != ${b}`);
 const near=[model('a',0,2/24,[.5/24]),model('b',1,1)];
@@ -34,7 +34,7 @@ close(rescue.days,1.1);assert.equal(rescue.first.action,'redeem');
 assert.equal(rescue.steps[0].spendingId,'b','Redeeming does not require wasting an earlier expiring balance');
 assert.equal(rescue.steps[0].nextRefill,Infinity,'An unused reset has no invented running weekly clock');
 close(rescue.steps.find(s=>s.spendingId==='a').nextRefill,7.1);
-assert.equal(planUsage([model('a',.1,6,[.05])],1).redemptions,0,'Do not overwrite unspent weekly usage just to save a reset');
+assert.equal(planUsage([model('a',.1,6,[.05])],1).redemptions,1,'A useful partial reset can extend uninterrupted usage');
 console.log('PASS beneficial expiring reset and first-use anchoring');
 
 let plus=account(model('short',1,2,[1]));plus.plan='plus';plus.usage.ordinaryUsageAllowed=false;

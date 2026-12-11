@@ -10,19 +10,55 @@ const weekly = account => {
 };
 const dateKey = seconds => new Date(seconds * 1000).toISOString().slice(0, 10);
 
+// Intersection of actual monitored intervals, never the sum of unrelated sample
+// durations. Percent declines are spread only within their short observed pair.
+export function commonPace(accounts,histories,now,lookback=7) {
+  const end=now/1000, since=end-lookback*DAY, events=[];
+  for(let id=0;id<accounts.length;id++) {
+    const rows=histories.find(h=>h.accountId===accounts[id].id)?.intervals;
+    if(!Array.isArray(rows)) return null;
+    let previous=-Infinity;
+    for(const row of rows) {
+      if(!finite(row.start)||!finite(row.end)||row.end<=row.start||row.start<previous ||
+        !finite(row.consumedPercent)||row.consumedPercent<0) return null;
+      previous=row.end;
+      if(row.end>end || row.end<=since || !weight(row.plan)) continue;
+      const start=Math.max(row.start,since),rate=row.consumedPercent/100*weight(row.plan)/(row.end-row.start);
+      events.push({at:start,id,rate,delta:1},{at:row.end,id,rate,delta:-1});
+    }
+  }
+  events.sort((a,b)=>a.at-b.at);
+  const active=Array(accounts.length).fill(0),rates=Array(accounts.length).fill(0);
+  let last=events[0]?.at,seconds=0,consumed=0;
+  for(let i=0;i<events.length;) {
+    const at=events[i].at;
+    if(active.length && active.every(n=>n===1)){seconds+=at-last;consumed+=(at-last)*rates.reduce((s,r)=>s+r,0);}
+    while(i<events.length&&events[i].at===at){const event=events[i++];active[event.id]+=event.delta;rates[event.id]+=event.delta*event.rate;}
+    last=at;
+  }
+  return {rate:seconds>=21600?Math.max(0,consumed)/seconds*DAY:null,hours:seconds/3600,method:'observed',retained:lookback===30,coverage:'common'};
+}
+
 export function measurePace(account, history, now) {
   const quota = weekly(account), capacity = weight(quota?.plan || account.plan);
   if (!quota || !capacity || !finite(quota.remaining)) return null;
   let seconds = 0;
+  if(Array.isArray(history?.intervals)) {
+    for(const lookback of [7,30]) {const observed=commonPace([account],[history],now,lookback);if(observed?.rate!==null && observed?.rate!==undefined)return observed;seconds=observed?.hours*3600||0;}
+  }
   for (const lookback of [7,30]) {
     const since = dateKey(now / 1000 - lookback * DAY);
-    const days = (history?.observedDays || []).filter(d => d.date > since && weight(d.plan));
-    seconds = days.reduce((total, day) => total + day.coveredSeconds, 0);
+    const today=dateKey(now/1000);
+    const days = (Array.isArray(history?.intervals)?[]:history?.observedDays || []).filter(d =>
+      /^\d{4}-\d{2}-\d{2}$/.test(d.date) && finite(Date.parse(d.date+'T00:00:00Z')) &&
+      new Date(d.date+'T00:00:00Z').toISOString().slice(0,10)===d.date && d.date>since && d.date<=today && weight(d.plan) &&
+      finite(d.coveredSeconds) && d.coveredSeconds>0 && d.coveredSeconds<=DAY && finite(d.consumedPercent) && d.consumedPercent>=0);
+    if(!Array.isArray(history?.intervals)) seconds = days.reduce((total, day) => total + day.coveredSeconds, 0);
     const consumed = days.reduce((total, day) => total + day.consumedPercent / 100 * weight(day.plan), 0);
     // Zero measured use is still learned history. A new/reset window must not
     // replace that evidence with a short burst extrapolation. Prefer the recent
     // week; retain older observations when recent monitoring is insufficient.
-    if (seconds >= 6 * 3600)
+    if (!Array.isArray(history?.intervals) && seconds >= 6 * 3600)
       return { rate: consumed / seconds * DAY, method: 'observed', hours: seconds / 3600, retained:lookback===30 };
   }
   // A transparent fallback until local account-wide observations cover enough time.
@@ -63,13 +99,18 @@ export function forecastUsage(accounts, histories, now, multiplier = 1, useReset
     unknownResets += entry.unknown;
     models.push(entry.model);
   }
-  const rate = paces.reduce((sum,p)=>sum+p.rate,0)*multiplier;
-  const base = {...result,rate,hours:Math.min(...paces.map(p=>p.hours)),early:paces.some(p=>p.method!=='observed'),retained:paces.some(p=>p.retained),shortWindows,unknownResets,exhausted};
+  let pooled=null;
+  for(const lookback of [7,30]) {const candidate=commonPace(selected,histories,now,lookback);if(candidate?.rate!==null && candidate?.rate!==undefined){pooled=candidate;break;}}
+  const rate = (pooled?pooled.rate:paces.reduce((sum,p)=>sum+p.rate,0))*multiplier;
+  const base = {...result,rate,hours:pooled?.hours??Math.min(...paces.map(p=>p.hours)),
+    early:!pooled && (selected.length>1 || paces.some(p=>p.method!=='observed')),
+    coverage:pooled?'common':selected.length>1?'mixed':'single',retained:pooled?.retained??paces.some(p=>p.retained),
+    uncertainWindow:models.some(m=>m.uncertainWindow),shortWindows,unknownResets,exhausted};
   if (!(rate>0)) return {...base,status:'quiet',message:'No consumption pace measured yet'};
   const forecast = planUsage(models,rate,30,useResets);
   const faster = planUsage(models,rate*1.5,30,useResets);
   return {...base,...forecast,fasterDays:faster.days,status:forecast.days===null?'unavailable':forecast.days>=30?'covered':'shortage',
-    message:forecast.days>=30?'No weekly shortage projected within 30 days':'Estimated first interruption at this pace'};
+    message:forecast.limitedSearch?'Limited strategy search at this pace':forecast.days>=30?'No weekly shortage projected within 30 days':'Estimated first interruption at this pace'};
 }
 
 const colors = ['#aebeFF','#92ddbd','#f2c785','#d2a5f4','#87cced','#ed9db3','#b9d58b'];

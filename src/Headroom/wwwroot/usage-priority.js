@@ -1,6 +1,6 @@
 import { DAY, prepareUsage, fallbackOrder, planUsage } from './usage-strategy.js';
 
-// Presentation of the shared plan's first action. No independent scheduling rule.
+// Explanations are projections of the selected schedule, not a second scheduler.
 export function recommendUsage(accounts,nowMs,dailyRate=null,forecast=null) {
   const prepared=prepareUsage(accounts,nowMs), now=nowMs/1000;
   const result={status:'unavailable',next:null,order:[],excluded:[...prepared.excluded],warnings:[],
@@ -8,48 +8,51 @@ export function recommendUsage(accounts,nowMs,dailyRate=null,forecast=null) {
   if(result.pending) return {...result,status:'loading'};
   const entries=fallbackOrder(prepared.entries);
   for(const e of prepared.entries) {
-    if(e.unknown) result.warnings.push({id:e.account.id,email:e.account.email,text:'Some reset details are unavailable; they cannot be ranked safely.'});
-    if(!e.usable&&!e.redeemable) result.excluded.push({id:e.account.id,email:e.account.email,reason:'Usage is limited. Wait for a refill or check the account in Codex.'});
+    if(e.unknown) result.warnings.push({id:e.account.id,email:e.account.email,text:'Some reset details are unavailable and excluded.'});
+    if(!e.usable&&!e.redeemable) result.excluded.push({id:e.account.id,email:e.account.email,reason:'Usage is limited. Wait for a confirmed refill or check Codex.'});
   }
   let plan=null;
   if(result.measured && prepared.entries.length && prepared.entries.every(e=>e.model) && !prepared.excluded.length) {
     plan=forecast?.first ? forecast : planUsage(prepared.entries.map(e=>e.model),dailyRate);
-    result.planned=true;
+    result.planned=!!plan?.first;
   }
+  if(plan?.limitedSearch) result.warnings.push({id:'search',text:'A large reset inventory uses a limited search. This is the best strategy found, not a guaranteed optimum.'});
   for(const e of entries) {
-    const {account,week,resets,capacity}=e;
+    const {account,week,resets}=e;
     const action=plan?.first?.id===account.id?plan.first.action:e.usable?'use':'redeem';
     const nextWeekly=Number.isFinite(week?.resetsAt)?week.resetsAt:null;
-    const expiry=resets.find(r=>Number.isFinite(r.expiresAt)&&r.expiresAt<(nextWeekly??Infinity));
-    const refill=Math.min(Infinity,...e.quotas.filter(q=>q.remaining>0).map(q=>q.resetsAt??Infinity));
+    const scheduled=(plan?.steps||[]).filter(s=>s.id===account.id&&s.action==='redeem');
+    const scheduledExpiry=scheduled.find(s=>Number.isFinite(s.resetExpiresAt));
+    const firm=e.quotas.filter(q=>q.remaining>0 && !(q.windowMinutes===10080&&q.remaining===100&&q.windowState!=='anchored'));
+    const refill=Math.min(action==='redeem'?(nextWeekly??Infinity):Infinity,...firm.map(q=>q.resetsAt??Infinity));
     const row={id:account.id,email:account.email||account.name,workspace:account.workspace,action,
-      remaining:week?.remaining??null,nextWeekly,resetCount:resets.length,expiringCount:0,
-      kind:'available',deadline:null,startBy:null,atRisk:false,urgent:false};
-    if(Number.isFinite(action==='use'?refill:nextWeekly)) {row.kind='refill';row.deadline=action==='use'?refill:nextWeekly;}
-    if(expiry && (action==='redeem'||expiry.expiresAt<refill)) {
-      row.kind='expiry';row.deadline=expiry.expiresAt;
-      const expiring=resets.filter(r=>Number.isFinite(r.expiresAt)&&r.expiresAt<(nextWeekly??Infinity));
-      row.expiringCount=expiring.length;
-      if(result.measured && capacity && week) row.startBy=Math.min(...expiring.map((r,i)=>
-        r.expiresAt-(Math.max(0,Math.min(100,week.remaining))/100+i)*capacity/dailyRate*DAY));
-      row.atRisk=row.startBy!==null && row.startBy<=now;
+      remaining:week?.remaining??null,nextWeekly,resetCount:resets.length,expiringCount:scheduled.length,
+      kind:'available',deadline:null,startBy:null,atRisk:false,urgent:false,redeemAt:null};
+    if(Number.isFinite(refill)) {row.kind='refill';row.deadline=refill;}
+    if(scheduledExpiry) {
+      if(now+scheduledExpiry.resetExpiresAt*DAY<refill){row.kind='expiry';row.deadline=now+scheduledExpiry.resetExpiresAt*DAY;}
+      row.redeemAt=now+scheduledExpiry.day*DAY;
+    }else if(action==='redeem' && !plan && Number.isFinite(resets[0]?.expiresAt) && resets[0].expiresAt<refill) {
+      row.kind='expiry';row.deadline=resets[0].expiresAt;
     }
     row.reason=action==='redeem'?'Redeem one full reset in Codex, then refresh Headroom before choosing where to work.':
-      row.kind==='expiry'?'Use this balance to make room for an expiring reset.':
-      row.kind==='refill'?'Use the remaining allowance before its next refill.':'This account has usable allowance.';
+      scheduled.length?'The forecast uses this balance and later redeems a reset on this account.':
+      Number.isFinite(refill)?'This account has allowance available before its scheduled refill.':'This account has confirmed usable allowance.';
     if(plan?.first?.id===account.id && action==='use') {
-      row.summary='Preserves more usage at your current pace.';
-      row.reason='This is the first action in the same schedule used by the forecast. It compares usable balances, expiring resets, and the automatic refills redemption would replace.';
+      row.summary=scheduled.length?'Start here; the forecast plans a reset later.':
+        Number.isFinite(refill)?'Use this allowance before its scheduled refill.':'Start using this available allowance.';
+      row.reason=scheduled.length?'The forecast starts here and later redeems a reset, accounting for the automatic refill that redemption replaces.':
+        'The forecast starts here. It does not need a banked reset on this account in the selected schedule.';
     }
     row.instruction=row.reason;
-    if(action==='redeem' && nextWeekly!==null && week.remaining<100)
-      row.caution='Redeeming replaces this scheduled weekly refill with a new weekly period. The new date is confirmed by Codex after use. If you can pause, waiting preserves the scheduled refill.';
+    if(action==='redeem' && week?.remaining<100 && nextWeekly!==null)
+      row.caution='Redeeming replaces the current weekly refill schedule. Refresh afterward for the date confirmed by Codex. Waiting is another option if you can pause work.';
     if(action==='redeem' && week?.remaining>0 && week.remaining<100)
-      row.caution=(row.caution?row.caution+' ':'')+'Other covered allowance is still unspent; redemption will replace that balance too.';
-    if(row.atRisk) row.caution=(row.caution?row.caution+' ':'')+'There may not be enough time to spend every allowance before the reset expires. Saving a reset is not always the best use of capacity.';
+      row.caution=(row.caution?row.caution+' ':'')+'The remaining weekly allowance is discarded when this reset restores it to full.';
+    if(e.model?.uncertainWindow)
+      row.caution=(row.caution?row.caution+' ':'')+'The full allowance has no confirmed running weekly clock. Its forecast assumes the period starts with use.';
     result.order.push(row);
   }
-  // Future entries are current choices, not a fixed sequence. Reevaluate after changes.
   if(plan?.first) result.order.sort((a,b)=>Number(b.id===plan.first.id)-Number(a.id===plan.first.id));
   result.next=result.order[0]??null;
   result.status=result.next?'ready':'unavailable';

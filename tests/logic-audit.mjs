@@ -129,7 +129,7 @@ check('C8: a moving unused-window estimate is not interchangeable with an anchor
  close(firm.days,11);close(unstarted.days,23/3);
  verifySchedule(input,.3,firm);verifySchedule(pending,.3,unstarted);
  assert.throws(()=>verifySchedule(pending,.3,firm),/(cannot spend allowance|a scheduled refill was skipped)/,'the fixed-date trace cannot be executed when the initial period has not started');
- console.log('MODEL GAP: same percentages and displayed dates can imply different schedules: 11 days with anchored dates; 7.6667 days in the selected first-use-anchored candidate');
+ console.log('MODEL CHECK: same percentages and displayed dates can imply different schedules: 11 days with anchored dates; 7.6667 days in the selected first-use-anchored candidate');
 });
 let missed=0,total=0,largest=null;
 for(const balance of [0,1,3,7,8,10])for(const refill of [2,8,20])for(const expiry of [1,4,12]) {
@@ -138,5 +138,6 @@ for(const balance of [0,1,3,7,8,10])for(const refill of [2,8,20])for(const expir
  total++;
  if(p.days*24<oracle.hours-1e-7){missed++;const loss=oracle.hours-p.days*24;if(!largest||loss>largest.loss)largest={balance,refill,expiry,plannerHours:p.days*24,feasibleHours:oracle.hours,loss};}
 }
+check('A11: every independent hourly-grid benchmark is met or exceeded',()=>assert.equal(missed,0));
 console.log(JSON.stringify({independentGrid:{cases:total,missedFeasibleSchedules:missed,largest},passes,failures}));
 process.exitCode=failures?1:0;

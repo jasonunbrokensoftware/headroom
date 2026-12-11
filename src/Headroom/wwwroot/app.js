@@ -61,7 +61,7 @@ createApp({
     async load() {
       if (this.stopped) return;
       try {
-        const state = await this.api('/accounts'); this.accounts = state.accounts; this.login = state.login; this.loaded = true; this.connectionError = '';
+        const state = await this.api('/accounts'); this.accounts = state.accounts; this.now = Date.now(); this.login = state.login; this.loaded = true; this.connectionError = '';
         if (!this.accounts.length) { this.activeView='overview'; this.accountQuery=''; }
         if (this.accountMenu && !this.accounts.some(a=>a.id===this.accountMenu)) this.accountMenu=null;
         if (this.historyAccount !== 'all' && !this.accounts.some(a=>a.id===this.historyAccount)) this.historyAccount='all';
@@ -80,7 +80,7 @@ createApp({
     },
     switchView(view) { this.activeView=view; this.accountMenu=null; this.closeThemeMenu(); this.$nextTick(()=>{ const content=document.querySelector('.content'); if(content) content.scrollTop=0; }); },
     showHistory(account = null) { this.historyAccount=account?.id || 'all'; this.paceMultiplier=1; this.includeResets=true; this.switchView('activity'); },
-    accountTone(account) { return this.isLoading(account)||account.busy ? 'loading' : this.needsSignIn(account) ? 'offline' : this.isStale(account)||account.error ? 'stale' : account.usage?.ordinaryUsageAllowed===false ? 'depleted' : 'healthy'; },
+    accountTone(account) { return this.isLoading(account)||account.busy ? 'loading' : this.needsSignIn(account) ? 'offline' : this.isStale(account)||account.error ? 'stale' : account.usage?.ordinaryUsageAllowed===false ? 'depleted' : account.usage?.ordinaryUsageAllowed==null ? 'stale' : 'healthy'; },
     toggleAccountMenu(account, event) {
       this.closeThemeMenu();
       this.accountMenu=this.accountMenu===account.id?null:account.id;
@@ -154,7 +154,7 @@ createApp({
     isStale(a) { return a.usage && (a.error || !a.updatedAt || this.now - new Date(a.updatedAt).getTime() > 90000); },
     isLoading: isAccountLoading,
     needsSignIn(a) { return !this.isLoading(a) && ((!a.signedIn && !!a.updatedAt) || /\b401\b|\bunauthorized\b|\bnot (?:logged|signed) in\b|\b(?:token|session|credentials?)\b.{0,30}\b(?:expired|invalid|revoked)\b|\b(?:expired|invalid|revoked)\b.{0,30}\b(?:token|session|credentials?)\b|\brefresh_token_(?:expired|reused|invalidated)\b|\bre-?authenticate\b/i.test(a.error || '')); },
-    accountStatus(a) { return this.isLoading(a) ? 'Checking…' : a.busy ? 'Refreshing…' : this.needsSignIn(a) ? 'Sign in needed' : this.isStale(a) ? 'Stale' : a.error ? 'Unavailable' : a.usage?.ordinaryUsageAllowed === false ? 'Limit reached' : 'Connected'; },
+    accountStatus(a) { return this.isLoading(a) ? 'Checking…' : a.busy ? 'Refreshing…' : this.needsSignIn(a) ? 'Sign in needed' : this.isStale(a) ? 'Stale' : a.error ? 'Unavailable' : a.usage?.ordinaryUsageAllowed === false ? 'Limit reached' : a.usage?.ordinaryUsageAllowed == null ? 'Usage unconfirmed' : 'Connected'; },
     duplicate(a) { return a.signedIn && a.email && this.accounts.some(b => b.id !== a.id && b.signedIn && b.email?.toLowerCase() === a.email.toLowerCase() && (a.workspaceId && b.workspaceId ? a.workspaceId === b.workspaceId : a.workspace !== 'Workspace unavailable' && a.workspace === b.workspace)); },
     planName(plan) { return ({free:'Free', go:'Go', plus:'Plus', pro:'Pro 200', prolite:'Pro 100', promax:'Pro 500', team:'Team', business:'Business', enterprise:'Enterprise', ent26:'Enterprise', edu:'Edu', unknown:'Unknown plan'})[plan] || (plan || 'Unknown plan').replaceAll('_', ' '); },
     amount(value) { return value == null ? 'Unavailable' : new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value); },

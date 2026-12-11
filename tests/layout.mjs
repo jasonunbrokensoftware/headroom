@@ -11,7 +11,7 @@ const now = Date.parse('2026-11-11T22:00:00Z'), future = now / 1000 + 86400;
 const account = (id, plan, remaining, count = 0) => ({ id, email: `${id}@example.com`, name: id,
   workspace: 'Personal', workspaceId: `workspace-${id}`, plan, signedIn: true, busy: false,
   updatedAt: new Date(now).toISOString(), error: null,
-  usage: { quotas: [{bucketId:'codex', bucket:'codex', window:'Weekly', windowMinutes:10080, remaining, resetsAt:future,
+  usage: { quotas: [{bucketId:'codex', bucket:'codex', window:'Weekly', windowMinutes:10080, windowState:'anchored', remaining, resetsAt:future,
     limitReached:remaining === 0 ? 'rate_limit_reached' : null}], resetCount:count,
     ordinaryUsageAllowed:remaining > 0, resets:Array.from({length:count}, (_,i)=>({id:`${id}-${i}`, title:'Full reset', resetType:'codexRateLimits', expiresAt:future + i * 86400})) } });
 const fixture = [account('one','pro',0), account('two','prolite',47,1), account('three','prolite',6,2)];
@@ -45,7 +45,7 @@ const server = createServer(async (req,res) => {
     res.end(JSON.stringify({accounts:(state?.accounts||[]).map(a=>({accountId:a.id,identity:a.workspaceId,
       tokens:{days:[{date:'2026-11-09',tokens:120000000},{date:'2026-11-10',tokens:329300000}],updatedAt:new Date(now).toISOString()},
       points:[{at:now/1000-300,remaining:50,resets:2},{at:now/1000,remaining:47,resets:2}],
-      observedDays:observed ? [{date:'2026-11-11',plan:a.plan,consumedPercent:10,coveredSeconds:36000}] : [],startedAt:now/1000-86400,error:null}))}));
+      intervals:observed ? [{start:now/1000-36000,end:now/1000,plan:a.plan,consumedPercent:10}] : [], observedDays:observed ? [{date:'2026-11-11',plan:a.plan,consumedPercent:10,coveredSeconds:36000}] : [],startedAt:now/1000-86400,error:null}))}));
     return;
   }
   const file = path.resolve(root, req.url === '/' ? 'index.html' : '.' + req.url);
@@ -329,7 +329,7 @@ try {
   const recent={...justReset,id:'four-hour-window',workspaceId:'four-hour-window',usage:{...justReset.usage,quotas:[{...justReset.usage.quotas[0],remaining:72,resetsAt:now/1000+7*86400-4*3600}]}};
   await publish([fixture[0],fixture[1],recent]);
   await page.locator('.forecast-value').waitFor();
-  assert.equal(await page.locator('.forecast-status').innerText(),'Early estimate');
+  assert.equal(await page.locator('.forecast-status').innerText(),'Extrapolated pace');
   await page.locator('.forecast-method summary').click();
   assert.ok(await page.locator('.projection svg').isVisible());
   assert.ok((await page.locator('.projection svg').getAttribute('viewBox')).includes('900 116'));

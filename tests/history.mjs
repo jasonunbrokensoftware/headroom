@@ -4,7 +4,7 @@ const now=Date.parse('2026-11-11T22:00:00Z'), day=86400;
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,`${a} != ${b}`);
 const model=(balance,rateReset=6,resets=[])=>({capacity:1,balance,next:rateReset,availableAt:0,resets});
 const account=(id,remaining=50,plan='prolite')=>({id,email:id+'@example.com',workspace:'Personal',workspaceId:id,plan,signedIn:true,updatedAt:new Date(now).toISOString(),error:null,
-  usage:{quotas:[{bucketId:'codex',windowMinutes:10080,remaining,resetsAt:now/1000+3.5*day}],resetCount:0,resets:[]}});
+  usage:{ordinaryUsageAllowed:remaining>0,quotas:[{bucketId:'codex',windowMinutes:10080,windowState:'anchored',remaining,resetsAt:now/1000+3.5*day}],resetCount:0,resets:[]}});
 let a=account('one');
 let history={accountId:'one',observedDays:[{date:'2026-11-11',plan:'prolite',consumedPercent:6,coveredSeconds:6*3600}]};
 close(measurePace(a,history,now).rate,.24);
@@ -57,7 +57,7 @@ console.log('PASS early estimates after 30 minutes, pooled recent-reset accounts
 close(simulateRunway([model(.5,1)],.2).days,6);
 assert.equal(simulateRunway([model(.5,1)],.1).days,30);
 close(simulateRunway([model(.1,6,[1])],1).days,1.1);
-close(simulateRunway([model(.1,6,[.05])],1).days,.1);
+assert.ok(simulateRunway([model(.1,6,[.05])],1).days>1, 'A beneficial eligible partial reset is preserved before expiry');
 close(simulateRunway([model(.1,6,[1])],1,30,false).days,.1);
 const result=simulateRunway([model(.1,.5,[.4])],1);
 close(result.days,1.1); // Redemption shifts the natural refill to day 7.1, not day 0.5.
