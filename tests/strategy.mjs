@@ -1,3 +1,5 @@
+import {caseWorkers} from './case-workers.mjs';
+const checkCase=await caseWorkers(import.meta.url);
 import assert from 'node:assert/strict';
 import {planUsage,prepareUsage} from '../src/Headroom/wwwroot/usage-strategy.js';
 import {forecastUsage} from '../src/Headroom/wwwroot/usage-history.js';
@@ -53,7 +55,8 @@ let seed=731; const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/
 for(let i=0;i<100;i++) {
   const input=Array.from({length:1+Math.floor(random()*5)},(_,j)=>({...model(String(j),random(),.05+random()*6,
     Array.from({length:Math.floor(random()*3)},()=>.01+random()*10)),capacity:1+Math.floor(random()*3)}));
-  const rate=.2+random()*4, p=planUsage(input,rate), without=planUsage(input,rate,30,false);
+  const rate=.2+random()*4; if(!checkCase(i))continue;
+  const p=planUsage(input,rate), without=planUsage(input,rate,30,false);
   assert.ok(p.days+1e-7>=without.days,`Optional resets reduced runway in case ${i}`);
   const reverse=planUsage([...input].reverse(),rate);
   close(reverse.days,p.days);assert.deepEqual(reverse.first,p.first,'Order must not depend on input enumeration');
@@ -61,4 +64,4 @@ for(let i=0;i<100;i++) {
   const f=planUsage(normalized,rate), r=recommendUsage(raw,now,rate);
   assert.equal(r.next?.id??null,f.first?.id??null);assert.equal(r.next?.action??null,f.first?.action??null);
 }
-console.log('PASS 100 seeded monotonicity, identity-order, and shared-first-action cases');
+console.log('PASS assigned seeded monotonicity, identity-order, and shared-first-action cases (25 of 100)');
