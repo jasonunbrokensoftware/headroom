@@ -1,74 +1,93 @@
-HEADROOM USE NEXT — RECOMMENDATION METHOD
-Version 1.2; rules reviewed December 9, 2026
+HEADROOM USE NEXT AND FORECAST — SHARED SCHEDULING METHOD
+Version 1.2.3; reviewed December 11, 2026
 
 Purpose
-Recommend which account to use now to reduce unused allowance and expired banked
-resets. This is an explained scheduling heuristic, not a guaranteed optimum or
-an automatic account switch. No model calls are made. Headroom never redeems a
-reset. Users make that decision in Codex.
+Recommend an account/action using the same schedule that generates the overview
+forecast. Maximize projected uninterrupted work at the estimated pooled pace,
+then prefer fewer redeemed resets and less discarded allowance. This is bounded
+lookahead, not a mathematical guarantee of the global optimum. Headroom never
+switches accounts, makes model calls, or redeems resets itself.
 
-Evidence and eligibility
-Use unique email/workspace identities and current signed-in readings (at most
-90 seconds old). Wait for all first readings, and exclude stale, failed,
-ambiguous, restricted, or due-but-unconfirmed balances. Separate model limits
-and purchased credits are not main allowance. Unknown balances are not zero.
-Verified full-reset details need unique IDs, a known available count, and either
-a future expiry or explicit no-expiry. Unknown/missing details produce warnings.
-An exhausted short window blocks an otherwise positive weekly balance.
+One model
+usage-strategy.js owns identity deduplication, fresh-account eligibility, plan
+weights, reset eligibility, and scheduling. usage-history.js supplies the pace;
+usage-priority.js presents the chosen plan's first action. The overview passes
+the actual forecast result to the recommendation, including labeled early pace
+estimates. Filtered accounts or a different pace in History naturally produce a
+different scenario. Invalid or unsupported accounts make a complete forecast
+unavailable; recommendations then fall back to confirmed usable balances.
 
-Order
-1. An exhausted account with an eligible full reset expiring in the next hour
-   gets a manual redemption reminder first, if its natural weekly refill is
-   later than that expiry. Redeeming that reset need not consume more allowance.
-2. Otherwise prefer accounts with usable allowance over those needing a reset.
-3. For usable balances, start with the earliest scheduled refill. Amount alone
-   does not displace a smaller balance with an earlier deadline.
-4. A banked reset expiring before the next weekly refill can move the account
-   earlier. Without reliable measured pace, use the expiration as its deadline.
-   With measured pooled pace, allow time to spend the current balance and each
-   intervening reset allowance before redeeming the last reset in the group:
+Resets replace schedules
+Redeeming a reset restores a covered depleted allowance; it does not add another
+allowance to an unspent balance. When weekly usage is restored, discard the old
+automatic weekly refill date. Model the replacement period as seven days from
+first use of the restored allowance. A reset used only for a depleted short
+window does not restart a weekly allowance already at 100%. Current live dates
+always come from Codex; the simulated replacement date is only a forecast.
 
-   start by = expiry - (current allowance + preceding full allowances) / pace
+Automatic refills replenish the allowance, discarding any remaining balance.
+A newly refilled, unused period starts its next modeled weekly clock on use.
+No repeated imaginary allowances accumulate while an account sits untouched.
+Expiration is the deadline to REDEEM, not to consume the restored allowance.
 
-   Compare this time to other refill deadlines. Natural refill start-by times
-   are displayed as guidance but do not override earliest-refill order.
-5. After a natural weekly refill that precedes a reset expiration, calculate the
-   reset's lead time from the new confirmed balance. We do not invent its future
-   spendable balance or carry a fixed sequence across that event.
-6. If only reset-requiring accounts remain, offer a verified eligible full reset
-   and explain the alternative of waiting for the scheduled refill.
+Schedule comparison
+For each supported account, retain its capacity, current balance, next automatic
+refill, currently blocked short-window availability, and verified banked resets.
+Advance through depletion, refill, expiration, and reset-preparation events.
+Compare complete 30-day candidate schedules:
 
-Within an account, compare each upcoming deadline, including cumulative work
-before multiple expiring resets. Stable account-ID ties prevent order flicker.
-Recompute each second and whenever data changes. The expanded account order is
-a ranking of current choices, not a promise to use each account in that order.
+- No banked redemptions, preserving existing automatic refills.
+- Existing balances first, favoring the earliest refill; when redemption is
+  necessary, initially prefer displacing a more distant automatic refill.
+- Expiration/preparation-aware balance ordering.
+- Earliest-expiring redemption ordering when usage is otherwise exhausted.
+- Rescue of soon-expiring eligible resets, followed by spending existing
+  balances that refill sooner. Rescue is a candidate, never a forced override.
 
-Pace and limits
-Only the forecast's measured (not early current-window extrapolated) pooled
-pace affects reset lead times. Capacity units use the existing capacityPolicy
-plan ratios, which are estimates rather than live absolute entitlements.
-If complete measured pace is unavailable, recommendations still work using
-deadlines. Changes in models, workload, plan capacity, and short-window limits
-can change the best choice. The strategy cannot guarantee maximum savings;
-when measured lead time is already exhausted, it explicitly warns the user.
+Also compare different eligible first actions. Every candidate explicitly
+models its displaced automatic refills. Choose the longest uninterrupted
+runway; ties conserve resets and then reduce overwritten allowance. The
+no-redemption baseline is always retained. Enabling optional resets cannot
+shorten the chosen runway. A first action can be redemption followed by work
+on a different account, so the UI says "Reset next" and asks for a refresh.
 
-Reset rules
-Primary source, checked December 9, 2026:
-https://help.openai.com/en/articles/20001498-how-resets-work-in-codex
+Up to 16 first actions per policy are compared, decreasing for large account
+lists (128/account count, minimum one). Every policy's baseline remains in the
+comparison. This bounds work for any number of accounts; it does not limit
+which accounts can be tracked. Stable identity ordering breaks remaining ties.
+Schedules are reevaluated as readings and time change, not promised sequences.
 
-A banked reset's expiration is a redemption deadline; it is not a deadline for
-spending the restored allowance. A full reset refills covered limits rather
-than adding to an existing balance. Manual redemption requires a covered limit
-below 80%. Pro resets cover weekly usage; Plus and Business Standard cover the
-5-hour and weekly limits. A reset may replace the scheduled refresh date.
-Headroom only suggests redemption when a known covered limit is depleted and
-there is no known unrelated blocking restriction. It warns if another covered
-balance would be overwritten. A near-expiry reset on a usable account is a
-manual judgment call, not an instruction to discard its balance immediately.
+Fallback and limits
+Without a complete positive pace estimate, prefer usable allowance and its
+nearest confirmed refill. If all usable accounts are exhausted, suggest an
+eligible reset that displaces a more distant refill. Do not override usable
+balances merely because a reset expires in the next hour.
+
+Only known depleted covered limits qualify for suggested redemption. Partial
+weekly balances can be replaced when a covered short limit is exhausted; that
+loss is modeled and disclosed. Speculative early redemption of an otherwise
+usable balance is not recommended. Pro covers weekly usage; Plus and Business
+Standard cover weekly and five-hour usage. Unknown plan capacities are not
+assigned multipliers. Separate model limits, credits, and future earned resets
+are excluded. Future short-window consumption is not inferred from weekly
+capacity; existing blocked windows are respected and this limitation is shown.
+
+Only fresh, signed-in readings (at most 90 seconds old) are eligible. Pending
+first readings, due-but-unconfirmed refills, failures, workspace restrictions,
+ambiguous weekly buckets, and unknown balances are not silently treated as zero.
+Reset IDs must be unique; the known available count bounds recognized full reset
+details. A missing expiry is unknown; explicit null means no expiration.
 
 Validation
-tests/priority.mjs covers refill ordering, measured lead time, multiple credits,
-expiry, short-window scope, restricted/stale/unknown accounts, duplicates,
-stable ties, count bounds, and manual redemption. tests/layout.mjs checks
-startup placeholders, the expanded ranking, themes, and
-window sizes. Backend tests verify the module is embedded in the native EXE.
+tests/strategy.mjs reproduces the old four-days-with-resets versus five-without
+bug and verifies both now choose the five-day schedule. It checks which account
+to reset when automatic refills differ, displaced dates, useful rescue, first
+use anchoring, weekly-at-100% exceptions, and 100 seeded monotonicity/order/shared
+first-action cases. Existing priority, history, totals, backend, and layout tests
+cover loading, eligibility, persistence, API embedding, and presentation.
+
+Primary source (checked December 11, 2026)
+https://help.openai.com/en/articles/20001498-how-resets-work-in-codex
+The service's reported next refresh is authoritative, including estimated dates
+that change before a new period starts. This model cannot predict changes in
+future work, model cost, plan allowances, or promotional global resets.

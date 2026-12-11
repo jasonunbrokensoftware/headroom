@@ -109,7 +109,8 @@ foreach (var (route, resource, type) in new[] {
     ("/startup.js", "startup.js", "text/javascript; charset=utf-8"),
     ("/usage-totals.js", "usage-totals.js", "text/javascript; charset=utf-8"),
     ("/usage-history.js", "usage-history.js", "text/javascript; charset=utf-8"),
-    ("/usage-priority.js", "usage-priority.js", "text/javascript; charset=utf-8") })
+    ("/usage-priority.js", "usage-priority.js", "text/javascript; charset=utf-8"),
+    ("/usage-strategy.js", "usage-strategy.js", "text/javascript; charset=utf-8") })
 {
     using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("web/" + resource)
         ?? throw new InvalidOperationException("Missing embedded UI: " + resource);

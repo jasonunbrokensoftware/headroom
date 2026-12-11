@@ -4,7 +4,7 @@ Headroom is a portable desktop dashboard for monitoring usage, reset times, and 
 
 Windows x64 and Linux x64 builds share the same backend and Vue interface. Linux builds are validated on Fedora 45 and Ubuntu 24.04 in WSL 2, with isolated X11 and Wayland desktop tests. Other Linux distributions have not yet been validated.
 
-Download the Windows EXE or Linux Flatpak from [GitHub Releases](https://github.com/jasonunbrokensoftware/headroom/releases/latest). Version 1.2.2 includes both platforms. See the [Flatpak guide](docs/flatpak.md) for installation, Codex requirements, and importing portable data.
+Download the Windows EXE or Linux Flatpak from [GitHub Releases](https://github.com/jasonunbrokensoftware/headroom/releases/latest). Version 1.2.3 includes both platforms. See the [Flatpak guide](docs/flatpak.md) for installation, Codex requirements, and importing portable data.
 
 ## Features
 
@@ -16,7 +16,7 @@ Download the Windows EXE or Linux Flatpak from [GitHub Releases](https://github.
 - Six dark color themes, an integrated custom header, loading indicators, and responsive charts.
 - The interface icon follows the theme; the EXE, taskbar, and tray keep the neutral Graphite icon.
 - Tray monitoring and optional startup at login on Windows and Linux desktops with tray support.
-- **Use next:** an explained account recommendation that prioritizes scheduled refills and expiring full resets, with measured usage pace when available. Includes account order, reset guidance, and warnings when there may not be enough time to use an allowance. See the [recommendation method](docs/usage-priority.txt).
+- **Use next:** shares the forecast's scheduling strategy, comparing usable balances, expiring banked resets, and automatic refills displaced by redemption. Preserves free refills when that produces a better projected runway. See the [recommendation method](docs/usage-priority.txt).
 - About Headroom in the interface footer and tray menu, with version/build details, the MIT license, and GitHub source links.
 - One native executable per platform, with settings and account data stored beside it.
 
@@ -68,6 +68,8 @@ After publishing, run:
 node tests/ui.mjs
 node tests/totals.mjs
 node tests/history.mjs
+node tests/strategy.mjs
+node tests/priority.mjs
 node tests/backend.mjs
 node tests/single-exe.mjs
 ```

@@ -34,6 +34,7 @@ try {
   assert.ok((await (await fetch(origin + '/usage-totals.js')).text()).includes('summarizeUsage'));
   assert.ok((await (await fetch(origin + '/usage-history.js')).text()).includes('forecastUsage'));
   assert.ok((await (await fetch(origin + '/usage-priority.js')).text()).includes('recommendUsage'));
+  assert.ok((await (await fetch(origin + '/usage-strategy.js')).text()).includes('planUsage'));
   assert.equal((await fetch(origin + '/api/history')).status, 401);
   assert.equal((await fetch(origin + '/api/accounts')).status, 401);
   assert.equal((await fetch(origin + '/api/accounts', {headers:{'X-Session':key, Origin:'https://example.org'}})).status, 403);

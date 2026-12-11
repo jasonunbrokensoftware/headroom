@@ -21,8 +21,8 @@ createApp({
   computed: { overview() { return summarizeUsage(this.accounts, this.now); },
     recommendation() {
       if (this.stopped || this.connectionError) return {status:'unavailable', next:null, order:[], excluded:[], warnings:[]};
-      const rate = !this.historyError && !this.overviewForecast.early ? this.overviewForecast.rate : null;
-      return recommendUsage(this.accounts, this.now, rate);
+      const forecast = !this.historyError && this.historyLoaded ? this.overviewForecast : null;
+      return recommendUsage(this.accounts, this.now, forecast?.rate, forecast);
     },
     currentTheme() { return resolveTheme(this.theme); },
     iconUrl() { return '/headroom-' + this.theme + '.svg'; },
@@ -47,7 +47,8 @@ createApp({
     } },
   methods: {
     prioritySummary(item) {
-      if (item.action === 'redeem') return item.urgent ? 'Redeem the expiring full reset in Codex.' : 'Redeem one full reset in Codex to keep working.';
+      if (item.action === 'redeem') return 'Redeem one full reset in Codex, then refresh Headroom.';
+      if (item.summary) return item.summary;
       if (item.kind === 'expiry') return item.expiringCount > 1 ? `Use this balance to make room for ${item.expiringCount} expiring full resets.` : 'Use this balance first, then redeem the expiring full reset.';
       return item.kind === 'refill' ? 'Its remaining allowance refills next.' : 'This account has allowance ready to use.';
     },

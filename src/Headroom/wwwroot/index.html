@@ -33,7 +33,7 @@
 
     <div v-if="loaded && accounts.length" v-show="activeView === 'overview'" class="overview-view" aria-labelledby="overview-tab">
       <section class="priority-panel panel" aria-labelledby="priority-heading" :aria-busy="recommendation.status === 'loading'">
-        <h2 id="priority-heading">{{ recommendation.next?.action === 'redeem' ? 'Reset, then use:' : 'Use next:' }}</h2>
+        <h2 id="priority-heading">{{ recommendation.next?.action === 'redeem' ? 'Reset next:' : 'Use next:' }}</h2>
         <div v-if="recommendation.status === 'loading'" class="priority-loading"><div class="skeleton skeleton-line"></div><p class="loading-label"><span class="spinner"></span> Comparing allowances and reset deadlines…</p></div>
         <template v-else-if="recommendation.next">
           <div class="priority-main">
@@ -47,7 +47,7 @@
           <p v-if="recommendation.excluded.length" class="priority-partial">{{ recommendation.excluded.length }} account{{ recommendation.excluded.length === 1 ? ' is' : 's are' }} currently unavailable for this recommendation.</p>
           <ol v-if="recommendation.order.length" class="priority-order"><li v-for="item in recommendation.order" :key="item.id"><div><b>{{ item.email }}</b><small>{{ item.workspace }} · {{ item.action === 'redeem' ? 'Reset required' : 'Ready to use' }}</small><p>{{ item.reason }}</p></div><span>{{ item.kind === 'expiry' ? 'Reset expires' : item.kind === 'refill' ? 'Refills' : 'Deadline' }}<strong>{{ timeLeft(item.deadline) }}</strong></span></li></ol>
           <p v-for="item in recommendation.excluded" :key="item.id"><b>{{ item.email }}</b> — {{ item.reason }}</p><p v-for="item in recommendation.warnings" :key="item.id" class="priority-caution"><b>{{ item.email }}</b> — {{ item.text }}</p>
-          <p>{{ recommendation.measured ? 'Uses your measured pace to allow time for spending balances before reset deadlines.' : 'Uses confirmed deadlines until enough measured usage history is available.' }} Scheduled refills take priority over later reset expirations. An eligible reset expiring within an hour may need redeeming first.</p>
+          <p>{{ recommendation.planned ? 'Uses the same pace and schedule as the overview forecast, including early pace estimates. Compares preserving automatic refills with spending banked resets; an expiring reset does not automatically take priority.' : 'Without a complete pace estimate, uses available balances before banked resets and favors nearby automatic refills.' }} Refresh after redeeming a reset. The service confirms the new weekly schedule.</p>
           <p class="muted">The order updates with your usage. It covers main Codex allowances and uses the same capacity estimates as the totals. Other limits and changes in your workload can affect the best choice. Headroom never switches accounts or redeems resets for you.</p>
         </details>
       </section>
@@ -114,7 +114,7 @@
             <div v-if="forecast.shortWindows || (forecast.unknownResets && includeResets) || forecast.exhausted" class="forecast-warnings"><p v-if="forecast.shortWindows">Shorter usage limits can interrupt work before weekly capacity runs out.</p><p v-if="forecast.unknownResets && includeResets">Some reset capacity is unknown and is excluded.</p><p v-if="forecast.exhausted">An account is exhausted. Usage blocked by limits can make this estimate optimistic.</p></div>
             <details class="forecast-method"><summary>How this forecast works</summary><div>
               <p v-if="forecast.early">Until enough observations are available, each account’s pace comes from the fraction of its weekly allowance used divided by the elapsed time since its weekly window began. New windows need at least 30 minutes; short samples can be volatile.</p><p v-else>Uses measured allowance declines, including idle periods, with at least {{ amount(forecast.hours) }} monitored hours per account.</p>
-              <p>Assumes you switch between selected accounts as needed and redeem included banked resets only when an account is exhausted. Scheduled weekly refills, reset expirations, and changes to the next refill date are modeled.</p>
+              <p>Uses the same scheduling strategy as “Use next” for the selected accounts and pace. Compares schedules with and without banked resets, including displaced automatic refills. Resets are considered only when a covered allowance is exhausted. A forecast is an estimate, not a guaranteed optimum; future short-window consumption is not modeled.</p>
               <p>Future earned resets, purchased credits, and separate model quotas are excluded. “30+ days” is the forecast horizon. The busier scenario is a comparison, not a confidence interval.</p>
               <div v-if="forecast.points.length > 1" class="projection"><div class="chart-caption"><span>Projected capacity, including scheduled refills</span><span>{{ amount(projection.max) }} allowances at chart top</span></div><svg viewBox="0 0 900 116" width="900" height="116" role="img" aria-label="Projected weekly capacity over the next 30 days"><path d="M10,100 H890" class="chart-axis"/><path :d="projection.d" class="projection-line"/></svg><div class="chart-caption"><span>Now</span><span>30 days</span></div></div>
             </div></details>
