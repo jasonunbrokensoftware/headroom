@@ -16,6 +16,26 @@ history.observedDays[0].date='2026-10-01';
 assert.equal(measurePace(a,history,now).method,'window');
 console.log('PASS learned allowance pace, dated history, and explicitly early current-window fallback');
 
+const learned={accountId:'one',observedDays:[{date:'2026-11-10',plan:'prolite',consumedPercent:30,coveredSeconds:86400}]};
+const afterReset=account('one',100);
+afterReset.usage.quotas[0].resetsAt=now/1000+7*day;
+close(measurePace(afterReset,learned,now).rate,.3);
+assert.equal(measurePace(afterReset,learned,now).method,'observed','A reset retains learned consumption');
+afterReset.usage.quotas[0].remaining=60;
+afterReset.usage.quotas[0].resetsAt=now/1000+7*day-2.5*3600;
+close(measurePace(afterReset,learned,now).rate,.3,'A post-reset burst does not replace sufficient observations');
+learned.observedDays[0].consumedPercent=0;
+assert.equal(measurePace(afterReset,learned,now).rate,0);
+assert.equal(measurePace(afterReset,learned,now).method,'observed','Observed idle time is learned evidence, not a reason to relearn');
+learned.observedDays[0]={date:'2026-11-01',plan:'prolite',consumedPercent:30,coveredSeconds:86400};
+const retained=measurePace(afterReset,learned,now);
+close(retained.rate,.3);assert.equal(retained.retained,true);
+learned.observedDays.push({date:'2026-11-11',plan:'prolite',consumedPercent:40,coveredSeconds:9000});
+assert.equal(measurePace(afterReset,learned,now).method,'observed','Retain older history when a recent burst is the only recent sample');
+learned.observedDays.push({date:'2026-11-10',plan:'prolite',consumedPercent:0,coveredSeconds:86400});
+assert.equal(measurePace(afterReset,learned,now).retained,false,'Prefer the recent week once coverage is sufficient');
+console.log('PASS resets retain learned pace, idle evidence, and older saved history before window fallback');
+
 const recent=account('recent',72);
 recent.usage.quotas[0].resetsAt=now/1000+7*day-4*3600;
 close(measurePace(recent,null,now).rate,1.68);

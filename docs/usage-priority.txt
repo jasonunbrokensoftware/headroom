@@ -1,5 +1,5 @@
 HEADROOM USE NEXT AND FORECAST — SHARED SCHEDULING METHOD
-Version 1.2.3; reviewed December 11, 2026
+Version 1.2.4; reviewed December 11, 2026
 
 Purpose
 Recommend an account/action using the same schedule that generates the overview
@@ -16,6 +16,21 @@ the actual forecast result to the recommendation, including labeled early pace
 estimates. Filtered accounts or a different pace in History naturally produce a
 different scenario. Invalid or unsupported accounts make a complete forecast
 unavailable; recommendations then fall back to confirmed usable balances.
+
+Learned pace survives resets
+Pace normally uses the last seven calendar dates of measured allowance declines
+and monitored idle time. If those dates contain fewer than six monitored hours,
+use retained observations from the last 30 days before considering a short
+current-window extrapolation. That retained-history fallback is labeled in the
+forecast details. Zero measured consumption is valid learned evidence.
+
+While an unused allowance is at 100%, Codex may move its estimated reset date on
+every poll. Consecutive 100%-to-100% observations with future reset dates, the
+same plan, and an unchanged reset count count as idle time even when dates move.
+The existing saved log is reinterpreted on read; no data migration or relearning
+is required. Changes to partially used windows, refills, plan/reset-count changes,
+unknown values, and monitoring gaps over ten minutes still exclude their
+ambiguous boundary intervals. Earlier valid observations remain available.
 
 Resets replace schedules
 Redeeming a reset restores a covered depleted allowance; it does not add another

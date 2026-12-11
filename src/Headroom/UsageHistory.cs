@@ -143,8 +143,16 @@ internal sealed class UsageHistory(string directory)
             var a = Weekly(before.Usage); var b = Weekly(after.Usage);
             string? plan = b?.Plan ?? after.Plan;
             if (a?.Remaining is not double start || b?.Remaining is not double end || start < end ||
-                a.ResetsAt is null || a.ResetsAt != b.ResetsAt || a.ResetsAt <= after.At ||
                 (a.Plan ?? before.Plan) != plan || before.Usage.ResetCount != after.Usage.ResetCount) continue;
+            bool sameWindow = a.ResetsAt is long reset && reset == b.ResetsAt && reset > after.At;
+            // Before first use, Codex can move a full allowance's estimated reset
+            // forward on every poll. Those 100% -> 100% readings are observed idle
+            // time, not thousands of new usage periods. Reconstruct this from the
+            // existing append log; do not rewrite history or infer across gaps.
+            bool idleFullWindow = start == 100 && end == 100 &&
+                a.ResetsAt is long beforeReset && beforeReset > before.At &&
+                b.ResetsAt is long afterReset && afterReset > after.At;
+            if (!sameWindow && !idleFullWindow) continue;
             // Include zero-use time, even on an exhausted account. Otherwise switching
             // between accounts would inflate each account's rate and double-count demand.
             long cursor = before.At;

@@ -13,12 +13,18 @@ const dateKey = seconds => new Date(seconds * 1000).toISOString().slice(0, 10);
 export function measurePace(account, history, now) {
   const quota = weekly(account), capacity = weight(quota?.plan || account.plan);
   if (!quota || !capacity || !finite(quota.remaining)) return null;
-  const since = dateKey(now / 1000 - 7 * DAY);
-  const days = (history?.observedDays || []).filter(d => d.date > since && weight(d.plan));
-  const seconds = days.reduce((total, day) => total + day.coveredSeconds, 0);
-  const consumed = days.reduce((total, day) => total + day.consumedPercent / 100 * weight(day.plan), 0);
-  if (seconds >= 6 * 3600 && consumed >= capacity / 100)
-    return { rate: consumed / seconds * DAY, method: 'observed', hours: seconds / 3600 };
+  let seconds = 0;
+  for (const lookback of [7,30]) {
+    const since = dateKey(now / 1000 - lookback * DAY);
+    const days = (history?.observedDays || []).filter(d => d.date > since && weight(d.plan));
+    seconds = days.reduce((total, day) => total + day.coveredSeconds, 0);
+    const consumed = days.reduce((total, day) => total + day.consumedPercent / 100 * weight(day.plan), 0);
+    // Zero measured use is still learned history. A new/reset window must not
+    // replace that evidence with a short burst extrapolation. Prefer the recent
+    // week; retain older observations when recent monitoring is insufficient.
+    if (seconds >= 6 * 3600)
+      return { rate: consumed / seconds * DAY, method: 'observed', hours: seconds / 3600, retained:lookback===30 };
+  }
   // A transparent fallback until local account-wide observations cover enough time.
   // This measures the current window's average, not raw-token conversion.
   const elapsed = finite(quota.resetsAt) ? now / 1000 - (quota.resetsAt - 7 * DAY) : null;
@@ -58,7 +64,7 @@ export function forecastUsage(accounts, histories, now, multiplier = 1, useReset
     models.push(entry.model);
   }
   const rate = paces.reduce((sum,p)=>sum+p.rate,0)*multiplier;
-  const base = {...result,rate,hours:Math.min(...paces.map(p=>p.hours)),early:paces.some(p=>p.method!=='observed'),shortWindows,unknownResets,exhausted};
+  const base = {...result,rate,hours:Math.min(...paces.map(p=>p.hours)),early:paces.some(p=>p.method!=='observed'),retained:paces.some(p=>p.retained),shortWindows,unknownResets,exhausted};
   if (!(rate>0)) return {...base,status:'quiet',message:'No consumption pace measured yet'};
   const forecast = planUsage(models,rate,30,useResets);
   const faster = planUsage(models,rate*1.5,30,useResets);

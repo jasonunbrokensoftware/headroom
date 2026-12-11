@@ -25,6 +25,34 @@ internal static class HistoryTests
         var exhausted = UsageHistory.Observe([new(now.ToUnixTimeSeconds(), "prolite", Usage(0)), new(now.AddMinutes(5).ToUnixTimeSeconds(), "prolite", Usage(0))], 0);
         check(exhausted.Single().CoveredSeconds == 300 && exhausted.Single().ConsumedPercent == 0,
             "Exhausted accounts retain observed time so switching accounts does not inflate pooled usage pace");
+        var idle = new List<UsageObservation>();
+        for (int i = 0; i <= 7 * 60; i++)
+        {
+            var at = now.AddMinutes(i).ToUnixTimeSeconds();
+            idle.Add(new(at, "prolite", Usage(100, at + 7 * 86400)));
+        }
+        long anchored = idle[^1].Usage.Quotas[0].ResetsAt!.Value;
+        idle.Add(new(now.AddMinutes(7 * 60 + 1).ToUnixTimeSeconds(), "prolite", Usage(99, anchored)));
+        var recovered = UsageHistory.Observe(idle, 0);
+        check(recovered.Sum(d => d.CoveredSeconds) == 421 * 60 && recovered.Sum(d => d.ConsumedPercent) == 1,
+            "Moving estimated reset dates at 100 percent preserve idle history before first use");
+        var changedActive = UsageHistory.Observe([
+            new(now.ToUnixTimeSeconds(), "prolite", Usage(60)),
+            new(now.AddMinutes(1).ToUnixTimeSeconds(), "prolite", Usage(50, reset + 3600))], 0);
+        check(changedActive.Count == 0, "Changed reset dates on partially used balances remain ambiguous");
+        var countChanged = UsageHistory.Observe([
+            new(now.ToUnixTimeSeconds(), "prolite", Usage(100)),
+            new(now.AddMinutes(1).ToUnixTimeSeconds(), "prolite", Usage(100, reset + 60, 0))], 0);
+        check(countChanged.Count == 0, "A changed banked-reset count still excludes the ambiguous boundary");
+        string saved = UsageHistory.Identity(identity) + ".jsonl";
+        Directory.CreateDirectory(Path.Combine(directory, "history"));
+        File.WriteAllLines(Path.Combine(directory, "history", saved), idle.Select(p => JsonSerializer.Serialize(p, AppJson.Default.UsageObservation)));
+        byte[] originalLog = File.ReadAllBytes(Path.Combine(directory, "history", saved));
+        var rebuilt = new UsageHistory(directory).Read(identity, now.AddHours(8));
+        check(rebuilt.ObservedDays.Sum(d => d.CoveredSeconds) == 421 * 60 &&
+            originalLog.SequenceEqual(File.ReadAllBytes(Path.Combine(directory, "history", saved))),
+            "Existing saved history is reconstructed across moving full-window estimates without rewriting the log");
+        File.Delete(Path.Combine(directory, "history", saved));
         store.Record(identity, Usage(50), now);
         store.Record(identity, Usage(50), now.AddMinutes(1));
         store.Record(identity, Usage(45), now.AddMinutes(5));
