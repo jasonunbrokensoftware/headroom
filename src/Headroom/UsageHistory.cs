@@ -60,11 +60,26 @@ internal sealed class UsageHistory(string directory)
         try
         {
             if (File.Exists(FileFor(key, ".tokens.json")))
-                entry.Tokens = JsonSerializer.Deserialize(File.ReadAllText(FileFor(key, ".tokens.json")), AppJson.Default.TokenHistory) ?? entry.Tokens;
+                {
+                var saved = JsonSerializer.Deserialize(File.ReadAllText(FileFor(key, ".tokens.json")), AppJson.Default.TokenHistory);
+                entry.Tokens = NormalizeTokens(saved);
+                if (saved is not null && (saved.LifetimeTokens != entry.Tokens.LifetimeTokens ||
+                    saved.Days is not null && !saved.Days.SequenceEqual(entry.Tokens.Days ?? [])))
+                    entry.IntegrityWarning = "Invalid saved token history was excluded; intact history is still available.";
+            }
         }
         catch (JsonException) { entry.Error = "Saved token history could not be read; it will be downloaded again."; }
         entries[key] = entry;
         return entry;
+    }
+    // Persisted input needs the same validation as a new service response.
+    // Last valid value wins for duplicate dates; subsequent downloads upsert it.
+    private static TokenHistory NormalizeTokens(TokenHistory? value)
+    {
+        var days = value?.Days?.Where(d => d is not null && d.Tokens >= 0 &&
+            DateOnly.TryParseExact(d.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            .GroupBy(d => d.Date).Select(g => g.Last()).OrderBy(d => d.Date).TakeLast(730).ToList();
+        return new(days, value?.LifetimeTokens is >= 0 ? value.LifetimeTokens : null, value?.UpdatedAt);
     }
     private static bool Valid(UsageObservation? point) => point is { At: >= -62135596800 and < 253402300799, Usage.Quotas: not null } &&
         point.Usage.Quotas.All(q => q is not null && (q.BucketId ?? q.Bucket) is not null &&
@@ -140,7 +155,7 @@ internal sealed class UsageHistory(string directory)
             string key = Identity(account);
             var entry = Get(key);
             var days = result.Field("dailyUsageBuckets");
-            List<TokenDay>? merged = entry.Tokens.Days;
+            List<TokenDay>? merged = NormalizeTokens(entry.Tokens).Days;
             if (days.ValueKind == JsonValueKind.Array)
             {
                 var map = (merged ?? []).ToDictionary(d => d.Date, d => d.Tokens);
@@ -150,7 +165,7 @@ internal sealed class UsageHistory(string directory)
                 // Upsert, never add repeated downloads. Missing dates are not invented zeroes.
                 merged = map.OrderBy(p => p.Key).TakeLast(730).Select(p => new TokenDay(p.Key, p.Value)).ToList();
             }
-            entry.Tokens = new(merged, result.Field("summary").Field("lifetimeTokens").Number() ?? entry.Tokens.LifetimeTokens, now);
+            entry.Tokens = new(merged, result.Field("summary").Field("lifetimeTokens").Number() is long lifetime && lifetime >= 0 ? lifetime : entry.Tokens.LifetimeTokens, now);
             string temporary = FileFor(key, ".tokens.json.tmp");
             File.WriteAllText(temporary, JsonSerializer.Serialize(entry.Tokens, AppJson.Default.TokenHistory));
             File.Move(temporary, FileFor(key, ".tokens.json"), true);

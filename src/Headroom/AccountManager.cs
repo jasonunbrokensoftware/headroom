@@ -108,7 +108,7 @@ internal sealed class AccountManager : IAsyncDisposable
                 lock (sync)
                 {
                     bool sameAccount = e.Config.Email == identity.Email && e.Config.WorkspaceId == identity.WorkspaceId &&
-                        e.Config.WorkspaceName == identity.WorkspaceName;
+                        e.Config.WorkspaceName == identity.WorkspaceName && e.Config.Plan == identity.Plan;
                     if (signedIn && e.Config != identity) { e.Config = identity; Save(); }
                     e.View = e.View with { Name = AccountIdentity.Name(e.Config), Email = e.Config.Email,
                         Workspace = AccountIdentity.Workspace(e.Config), WorkspaceId = e.Config.WorkspaceId, Plan = e.Config.Plan, HistoryIdentity = UsageHistory.Identity(e.Config),

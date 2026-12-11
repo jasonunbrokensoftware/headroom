@@ -114,13 +114,21 @@ export function forecastUsage(accounts, histories, now, multiplier = 1, useReset
     message:forecast.limitedSearch?'Limited strategy search at this pace':forecast.days>=30?'No weekly shortage projected within 30 days':'Estimated first interruption at this pace'};
 }
 
+// Treat local chart data as untrusted even after backend normalization.
+function tokenDays(value) {
+  const valid = (Array.isArray(value) ? value : []).filter(d => d && typeof d.date==='string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(d.date) && finite(Date.parse(d.date+'T00:00:00Z')) &&
+    new Date(d.date+'T00:00:00Z').toISOString().slice(0,10)===d.date &&
+    Number.isSafeInteger(d.tokens) && d.tokens>=0);
+  return [...new Map(valid.map(d=>[d.date,d])).values()].sort((a,b)=>a.date.localeCompare(b.date));
+}
 const colors = ['#aebeFF','#92ddbd','#f2c785','#d2a5f4','#87cced','#ed9db3','#b9d58b'];
 export const historyColor = (index, palette = colors) => palette[Math.max(0,index) % palette.length];
 export function historySeries(accounts, histories, now, days, metric, paletteAccounts = accounts, palette = colors) {
   const selected = uniqueAccounts(accounts,now), cutoff = now/1000-days*DAY;
   return selected.map(account=>{
     const history=matchingHistory(account,histories);
-    const points=metric==='tokens' ? (history?.tokens?.days||[]).map(d=>({at:Date.parse(d.date+'T00:00:00Z')/1000,value:d.tokens})) :
+    const points=metric==='tokens' ? tokenDays(history?.tokens?.days).map(d=>({at:Date.parse(d.date+'T00:00:00Z')/1000,value:d.tokens})) :
       (history?.points||[]).map(p=>({at:p.at,value:metric==='resets'?p.resets:p.remaining}));
     return {id:account.id,label:account.email||account.name,color:historyColor(paletteAccounts.findIndex(a=>a.id===account.id),palette),
       points:points.filter(p=>p.at>=cutoff && p.at<=now/1000)};
