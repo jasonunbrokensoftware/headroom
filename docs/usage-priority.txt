@@ -1,108 +1,98 @@
 HEADROOM USE NEXT AND FORECAST — SHARED SCHEDULING METHOD
-Version 1.2.4; reviewed December 11, 2026
+Version 1.2.5; reviewed December 11, 2026
 
-Purpose
-Recommend an account/action using the same schedule that generates the overview
-forecast. Maximize projected uninterrupted work at the estimated pooled pace,
-then prefer fewer redeemed resets and less discarded allowance. This is bounded
-lookahead, not a mathematical guarantee of the global optimum. Headroom never
-switches accounts, makes model calls, or redeems resets itself.
+Objective and evidence
+Recommend the first action in a modeled strategy for uninterrupted usage over
+30 days at an estimated constant pace. Maximize the best-found runway, then
+prefer fewer redemptions and less overwritten allowance. This is a scenario,
+not a guaranteed optimum or a prediction of a user's changing workload.
+Headroom never switches accounts, sends model prompts, or redeems resets.
 
-One model
-usage-strategy.js owns identity deduplication, fresh-account eligibility, plan
-weights, reset eligibility, and scheduling. usage-history.js supplies the pace;
-usage-priority.js presents the chosen plan's first action. The overview passes
-the actual forecast result to the recommendation, including labeled early pace
-estimates. Filtered accounts or a different pace in History naturally produce a
-different scenario. Invalid or unsupported accounts make a complete forecast
-unavailable; recommendations then fall back to confirmed usable balances.
+UsageParser retains service permission, spend-control restrictions, reset
+identity/type, and whether an expiry was actually supplied. Negative used
+percentages stay unknown. Counts outside their supported range stay unknown.
+A refresh preserves errors until a successful reading arrives. Timestamps use
+the time usage was obtained, not the end of a later token-history request.
 
-Learned pace survives resets
-Pace normally uses the last seven calendar dates of measured allowance declines
-and monitored idle time. If those dates contain fewer than six monitored hours,
-use retained observations from the last 30 days before considering a short
-current-window extrapolation. That retained-history fallback is labeled in the
-forecast details. Zero measured consumption is valid learned evidence.
+One canonical full-reset inventory feeds totals, recommendation and forecast.
+Unique, consistent identities, known scope, expiry evidence and authoritative
+counts are required. Missing expiry and explicit non-expiration are distinct.
+Freshness allows at most 90 seconds of age and five seconds of clock skew.
+Unknown permission cannot certify usable allowance; explicit restrictions block
+recommendations. Totals distinguish inventory from permission to spend it.
 
-While an unused allowance is at 100%, Codex may move its estimated reset date on
-every poll. Consecutive 100%-to-100% observations with future reset dates, the
-same plan, and an unchanged reset count count as idle time even when dates move.
-The existing saved log is reinterpreted on read; no data migration or relearning
-is required. Changes to partially used windows, refills, plan/reset-count changes,
-unknown values, and monitoring gaps over ten minutes still exclude their
-ambiguous boundary intervals. Earlier valid observations remain available.
+History and pace
+Existing append logs remain intact. The backend reconstructs valid monitoring
+intervals and compactly exposes them alongside the daily/chart data. It excludes
+gaps over ten minutes, unknown/invalid balances, future observations, and
+ambiguous refill, plan or reset-count transitions. Adjacent full-to-full readings
+with moving future reset estimates still count as monitored idle time.
 
-Resets replace schedules
-Redeeming a reset restores a covered depleted allowance; it does not add another
-allowance to an unspent balance. When weekly usage is restored, discard the old
-automatic weekly refill date. Model the replacement period as seven days from
-first use of the restored allowance. A reset used only for a depleted short
-window does not restart a weekly allowance already at 100%. Current live dates
-always come from Codex; the simulated replacement date is only a forecast.
+Combined pace intersects the selected accounts' actual coverage intervals. It
+sums their weighted declines during that shared time and divides by the same
+shared duration. Six monitored hours qualify, including zero measured use.
+Prefer the rolling seven days; retain up to 30 days if recent shared coverage is
+insufficient. Account resets do not erase learned history. Without enough shared
+coverage, separately sampled account or current-window rates are explicitly
+labeled extrapolated. Current-window fallback needs 30 elapsed minutes, unless
+there is no measured consumption. It is never presented as jointly measured pace.
 
-Automatic refills replenish the allowance, discarding any remaining balance.
-A newly refilled, unused period starts its next modeled weekly clock on use.
-No repeated imaginary allowances accumulate while an account sits untouched.
-Expiration is the deadline to REDEEM, not to consume the restored allowance.
+Scheduling rules
+The model retains current weekly balance, capacity, usable time, weekly schedule,
+covered restrictions, eligible reset inventory, and initial-window evidence.
+Manual redemption requires a covered allowance below 80%. It can be considered
+before weekly exhaustion when it improves the whole projected strategy. Partial
+redemption discards remaining covered allowance and replaces the old weekly
+schedule. A weekly allowance already at 100% is not restarted by a short-window
+reset. Covered short-window eligibility expires at its reported refresh.
 
-Schedule comparison
-For each supported account, retain its capacity, current balance, next automatic
-refill, currently blocked short-window availability, and verified banked resets.
-Advance through depletion, refill, expiration, and reset-preparation events.
-Compare complete 30-day candidate schedules:
+For modeled refreshed periods, the weekly clock begins with first use. Initial
+moving full-window estimates are marked pending. Other full allowances without
+confirmed clock evidence make the scenario explicitly conditional. The service's
+confirmed date after use/redemption remains authoritative. Regular refills restore
+capacity rather than accumulating extra unused allowances. Expiration is the
+redemption deadline, not the deadline to consume the restored balance.
 
-- No banked redemptions, preserving existing automatic refills.
-- Existing balances first, favoring the earliest refill; when redemption is
-  necessary, initially prefer displacing a more distant automatic refill.
-- Expiration/preparation-aware balance ordering.
-- Earliest-expiring redemption ordering when usage is otherwise exhausted.
-- Rescue of soon-expiring eligible resets, followed by spending existing
-  balances that refill sooner. Rescue is a candidate, never a forced override.
+The event simulation stops at depletion, refills, eligibility changes, and
+redemption preparation points before expiry. It compares balance-first,
+expiry-aware and rescue strategies, including one-hour and five-minute leads,
+as well as different first actions. These leads are forecast scenarios, not
+an instruction to wait until the last possible instant to redeem.
 
-Also compare different eligible first actions. Every candidate explicitly
-models its displaced automatic refills. Choose the longest uninterrupted
-runway; ties conserve resets and then reduce overwritten allowance. The
-no-redemption baseline is always retained. Enabling optional resets cannot
-shorten the chosen runway. A first action can be redemption followed by work
-on a different account, so the UI says "Reset next" and asks for a refresh.
+For at most eight known reset credits and twelve accounts, every reset-inventory
+subset is evaluated. Adding an optional reset therefore retains previous
+inventory candidates within this complete inventory search. This is not an exact
+continuous-time scheduling optimizer. For larger inputs, bounded alternatives
+are explicitly labeled a limited search; no claim of inventory monotonicity or
+optimality is made outside the complete search. Any number of accounts can still
+be tracked. Identical projections are cached without exposing mutable cache data.
 
-Up to 16 first actions per policy are compared, decreasing for large account
-lists (128/account count, minimum one). Every policy's baseline remains in the
-comparison. This bounds work for any number of accounts; it does not limit
-which accounts can be tracked. Stable identity ordering breaks remaining ties.
-Schedules are reevaluated as readings and time change, not promised sequences.
+Presentation
+Use next presents the winning first action. Later account rows are alternatives,
+not a promised fixed sequence. Expiration/deadline explanations refer to actual
+planned redemptions. No independent start-by urgency is invented. Reset actions
+show discarded balance and displaced-schedule cautions. Retained, extrapolated,
+conditional and limited-search scenarios disclose their actual basis.
 
-Fallback and limits
-Without a complete positive pace estimate, prefer usable allowance and its
-nearest confirmed refill. If all usable accounts are exhausted, suggest an
-eligible reset that displaces a more distant refill. Do not override usable
-balances merely because a reset expires in the next hour.
+Without a complete positive pace, favor confirmed usable balances and anchored
+refills. Only suggest a fallback reset for a known exhausted covered allowance;
+partial early redemption requires a modeled benefit. Refresh after redemption.
 
-Only known depleted covered limits qualify for suggested redemption. Partial
-weekly balances can be replaced when a covered short limit is exhausted; that
-loss is modeled and disclosed. Speculative early redemption of an otherwise
-usable balance is not recommended. Pro covers weekly usage; Plus and Business
-Standard cover weekly and five-hour usage. Unknown plan capacities are not
-assigned multipliers. Separate model limits, credits, and future earned resets
-are excluded. Future short-window consumption is not inferred from weekly
-capacity; existing blocked windows are respected and this limitation is shown.
+Limits and release checks
+The model excludes future earned resets, purchased credits, separate model
+quotas, and future short-window consumption. Static plan ratios are estimates,
+not live absolute entitlements; they can become outdated. Rounded observations,
+unobserved time and demand blocked by exhaustion limit pace accuracy. Changes
+in model, speed, workload and plans can invalidate a forecast. The 50%-busier
+comparison is a scenario, not a confidence interval.
 
-Only fresh, signed-in readings (at most 90 seconds old) are eligible. Pending
-first readings, due-but-unconfirmed refills, failures, workspace restrictions,
-ambiguous weekly buckets, and unknown balances are not silently treated as zero.
-Reset IDs must be unique; the known available count bounds recognized full reset
-details. A missing expiry is unknown; explicit null means no expiration.
+Run node tests/logic-gate.mjs before deployment. It includes the independent
+hourly-grid oracle, trace replay, added-inventory comparisons, normalization,
+pace and UI regressions, and the C# parser/history audit. See
+logic-audit-2026-12-11.md for the baseline and logic-audit-resolution-1.2.5.md
+for the corrections. Native/packaging and headless UI tests remain required.
 
-Validation
-tests/strategy.mjs reproduces the old four-days-with-resets versus five-without
-bug and verifies both now choose the five-day schedule. It checks which account
-to reset when automatic refills differ, displaced dates, useful rescue, first
-use anchoring, weekly-at-100% exceptions, and 100 seeded monotonicity/order/shared
-first-action cases. Existing priority, history, totals, backend, and layout tests
-cover loading, eligibility, persistence, API embedding, and presentation.
-
-Primary source (checked December 11, 2026)
+Provider references reviewed December 11, 2026
 https://help.openai.com/en/articles/20001498-how-resets-work-in-codex
-The service's reported next refresh is authoritative, including estimated dates
-that change before a new period starts. This model cannot predict changes in
-future work, model cost, plan allowances, or promotional global resets.
+https://help.openai.com/en/articles/20001507-paid-weekly-work-and-codex-rate-limit-resets
+Capacity evidence and assumptions: usage-capacity.txt.

@@ -205,31 +205,28 @@ gaps and can show 7, 30, or 90 days, all accounts or a selected account, and eit
 remaining weekly percentage or banked resets. Graphs never count duplicate
 account/workspace profiles twice. Histories contain usage statistics, not chats.
 
-The runway estimate measures weighted allowance declines from recent readings.
-It excludes gaps longer than ten minutes, refills, changed reset balances,
-changed plans, and unknown readings. Observed idle/exhausted intervals count as
-zero-use time, preventing account switching from inflating the pooled rate.
-Demand blocked by limits is unknowable and may make the estimate optimistic. After at least
-six monitored hours and measurable use, it uses that observed pace. Until then,
-the current weekly window's consumed fraction divided by elapsed window time is
-shown explicitly as an early estimate (requires a window at least 30 minutes old).
-The short settling period avoids dividing rounded percentages by just a few
-minutes. A new window shows its wait time; one recently reset account no longer
-withholds the pooled estimate for six hours. Early rates can be volatile.
-Token counts are never converted directly into subscription capacity. Exhausted
-periods can hide demand, so an early estimate can understate desired usage.
+The runway estimate uses weighted allowance declines over jointly monitored
+intervals across selected accounts, including idle time. It requires six hours
+of shared coverage, preferring the recent seven days and retaining up to 30 days
+when recent coverage is insufficient. Resets do not erase this history. Gaps
+longer than ten minutes and ambiguous refill/plan transitions remain unknown.
+Without shared coverage, separately sampled account/current-window averages are
+explicitly labeled extrapolations. Token counts are not converted to allowances.
+Demand suppressed by exhausted accounts cannot be measured.
 
-The 30-day projection spends the soonest-refilling/expiring account capacity
-first, allows switching accounts, and models known weekly refills and existing
-verified full resets. Earned resets are redeemed only after that account is
-exhausted, before expiry, and move its next weekly refill seven days forward.
-No future earned resets or purchased credits are assumed. Shorter limits may
-interrupt sooner. Unknown/stale/unsupported accounts prevent an overall forecast;
-select a supported account to see its estimate. The pace selector and banked-reset
-checkbox are scenarios, not changes to any service allowance or reset redemption.
-No resets are actually redeemed by Headroom. "30+ days" is the forecast horizon,
-not a promise of unlimited capacity. The faster-use comparison is a scenario,
-not a statistical confidence interval.
+Use next and the 30-day forecast share one strategy. It compares scheduled
+refills, verified resets, displaced refill dates, and the balance discarded by
+partial redemption. Eligible partial resets can be useful before expiration.
+Reset eligibility follows the covered allowance below-80-percent rule; a new
+period is modeled from first use. Unconfirmed initial full-window clocks are
+labeled conditional. Every reset-inventory subset is compared for up to eight
+known resets across at most twelve accounts; larger inventories use an explicitly
+limited search. This is a best-found strategy, not a guaranteed global optimum.
+Short-window future consumption, credits, and future earned resets are excluded.
+The faster-use comparison is a scenario, not a statistical confidence interval.
+See docs/usage-priority.txt and docs/logic-audit-resolution-1.2.5.md. The release
+gate is node tests/logic-gate.mjs and must pass before deployment.
+
 Credential migration uses .NET cryptography and Bouncy Castle 2.6.2 for scrypt;
 its license is preserved in src/Headroom/BouncyCastle-LICENSE.txt and embedded
 in the EXE. The migration never prints tokens or changes the main Codex login.

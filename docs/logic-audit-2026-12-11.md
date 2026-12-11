@@ -1,5 +1,7 @@
 # Headroom logic audit — December 11, 2026
 
+The baseline findings below are preserved as the audit record. See [the 1.2.5 resolution](logic-audit-resolution-1.2.5.md) for corrections and passing release gates.
+
 ## Verdict
 
 **Version 1.2.4 does not pass this audit.** It should not be certified as reliably choosing the best account/reset strategy. The failure is more specific than “everything is wrong”: tested schedules conserve allowance and cancel displaced refills correctly, but the search can miss substantially better schedules, and some of the data and UI certainty rules are unsound.
