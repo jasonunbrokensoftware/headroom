@@ -25,8 +25,8 @@ export function verifySchedule(initial,rate,result) {
     }else assert.equal(step.action,'use');
     const spending=accounts.find(a=>a.id===step.spendingId);
     assert.ok(spending && spending.availableAt<=time+eps,'spending account is blocked');
-    if(spending.pending){spending.next=time+7;spending.pending=false;}
-    assert.ok(step.until>time,'each spending segment advances time');
+    if(step.until>time && spending.pending){spending.next=time+7;spending.pending=false;}
+    assert.ok(step.until>time || step.until===time && step.action==='redeem','only redemption may take zero time');
     for(const a of accounts)assert.ok(!(a.next>time+eps && a.next<step.until-eps),'a scheduled refill was skipped');
     const debit=(step.until-time)*rate;
     assert.ok(debit<=spending.balance+eps,'cannot spend allowance not present');

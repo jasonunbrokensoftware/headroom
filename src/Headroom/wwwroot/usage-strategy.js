@@ -1,3 +1,4 @@
+import { beamSchedule } from './usage-beam.js';
 import { searchSchedule } from './usage-search.js';
 import { capacityPolicy, uniqueAccounts, isFresh, isAccountLoading, fullResets, identityUncertain } from './usage-totals.js';
 
@@ -200,7 +201,16 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true) {
       const searchKey=JSON.stringify([variant,dailyRate,horizon],(_,v)=>v===Infinity?'Infinity':v);
       let search=searchCache.get(searchKey);
       if(!search) {
-        search=searchSchedule(variant,dailyRate,horizon,{maxStates:models.length<=2?300000:50000,maxMilliseconds:Infinity});
+        const breadth=beamSchedule(variant,dailyRate,horizon,{width:models.length<=3?128:48,maxStates:models.length<=3?60000:20000});
+        search=breadth;
+        if(!breadth.result || breadth.result.days<horizon-EPS) {
+          for(const order of ['account','renewal']) {
+            const depth=searchSchedule(variant,dailyRate,horizon,{maxStates:order==='account'?(models.length<=2?300000:models.length===3?350000:25000):25000,maxMilliseconds:Infinity,order});
+            search={limited:search.limited||depth.limited,visited:search.visited+depth.visited,
+              result:depth.result&&(!search.result||better(depth.result,search.result))?depth.result:search.result};
+            if(search.result?.days>=horizon-EPS)break;
+          }
+        }
         if(searchCache.size>=128)searchCache.delete(searchCache.keys().next().value);
         searchCache.set(searchKey,search);
       }

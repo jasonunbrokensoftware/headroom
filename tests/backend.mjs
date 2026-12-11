@@ -35,7 +35,7 @@ try {
   assert.ok((await (await fetch(origin + '/usage-history.js')).text()).includes('forecastUsage'));
   assert.ok((await (await fetch(origin + '/usage-priority.js')).text()).includes('recommendUsage'));
   assert.ok((await (await fetch(origin + '/usage-strategy.js')).text()).includes('planUsage'));
-  for(const [asset,symbol] of [['usage-search.js','searchSchedule'],['forecast-client.js','ForecastClient'],['forecast-worker.js','self.onmessage']]) {
+  for(const [asset,symbol] of [['usage-beam.js','beamSchedule'],['usage-search.js','searchSchedule'],['forecast-client.js','ForecastClient'],['forecast-worker.js','self.onmessage']]) {
     const response=await fetch(origin+'/'+asset);
     assert.equal(response.status,200,'Packaged worker dependency '+asset);
     assert.match(response.headers.get('content-type'),/javascript/);

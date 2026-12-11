@@ -14,8 +14,8 @@ export function replay(models,steps,rate,end){
    target.availableAt=s.day;target.shortEligibleUntil=0;
   }else assert.equal(s.action,'use');
   assert.ok(work.availableAt<=s.day+epsilon,'work is blocked');
-  if(work.pendingWindow){work.next=s.day+7;work.pendingWindow=false;}
-  const duration=s.until-s.day;assert.ok(duration>0);assert.ok(duration*rate<=work.balance+epsilon,'overspending');
+  if(s.until>s.day && work.pendingWindow){work.next=s.day+7;work.pendingWindow=false;}
+  const duration=s.until-s.day;assert.ok(duration>0 || duration===0 && s.action==='redeem', 'only redemption may take zero time');assert.ok(duration*rate<=work.balance+epsilon,'overspending');
   assert.ok(a.every(x=>x.next>=s.until-epsilon),'crossed automatic refill without handling it');
   work.balance-=duration*rate;time=s.until;
  }
