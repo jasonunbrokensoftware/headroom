@@ -1,3 +1,4 @@
+import { searchSchedule } from './usage-search.js';
 import { capacityPolicy, uniqueAccounts, isFresh, isAccountLoading, fullResets, identityUncertain } from './usage-totals.js';
 
 export const DAY = 86400, EPS = 1e-8;
@@ -164,7 +165,7 @@ function inventories(models) {
   const limit=Math.max(4,Math.floor(256/Math.max(1,models.length)));
   return {limited:true,variants:variants.slice(0,limit)};
 }
-const planCache=new Map();
+const planCache=new Map(), searchCache=new Map();
 export function planUsage(input,dailyRate,horizon=30,useResets=true) {
   const models=input.map((a,i)=>({...a,id:a.id??String(i),next:a.pendingWindow?Infinity:a.next,
     resets:useResets?[...a.resets].filter(e=>e>0).sort((a,b)=>a-b):[]})).sort((a,b)=>a.id.localeCompare(b.id));
@@ -188,8 +189,28 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true) {
       }
     }
   }
-  const result={...rollout(best.variant,dailyRate,horizon,best.policy,best.first,true),strategy:best.policy,
+  let result={...rollout(best.variant,dailyRate,horizon,best.policy,best.first,true),strategy:best.policy,
     limitedSearch:inventory.limited,ignoredResets:models.reduce((s,a)=>s+a.resets.length,0)-best.variant.reduce((s,a)=>s+a.resets.length,0)};
+  if(models.length>1 && result.days<horizon-EPS) {
+    let limited=false,visited=0;
+    // Every inventory subset receives the same deterministic search budget.
+    // Adding an optional credit therefore retains every earlier candidate,
+    // including the improved future-decision candidates (not just rollouts).
+    for(const variant of inventory.variants) {
+      const searchKey=JSON.stringify([variant,dailyRate,horizon],(_,v)=>v===Infinity?'Infinity':v);
+      let search=searchCache.get(searchKey);
+      if(!search) {
+        search=searchSchedule(variant,dailyRate,horizon,{maxStates:models.length<=2?300000:50000,maxMilliseconds:Infinity});
+        if(searchCache.size>=128)searchCache.delete(searchCache.keys().next().value);
+        searchCache.set(searchKey,search);
+      }
+      limited ||= search.limited;visited+=search.visited;
+      if(search.result && better(search.result,result)) result={...search.result,limitedSearch:inventory.limited,
+        ignoredResets:models.reduce((s,a)=>s+a.resets.length,0)-variant.reduce((s,a)=>s+a.resets.length,0)};
+      if(result.days>=horizon-EPS)break;
+    }
+    result.limitedSearch ||= limited;result.searchLimited=limited;result.searchStates=visited;result.searchGridHours=6;
+  }
   if(planCache.size>=16)planCache.delete(planCache.keys().next().value);
   planCache.set(key,result);return structuredClone(result);
 }

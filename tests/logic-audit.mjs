@@ -126,10 +126,10 @@ check('C8: a moving unused-window estimate is not interchangeable with an anchor
  const input=[model('a',1,7),model('b',.5,1)],firm=planUsage(input,.3);
  const pending=structuredClone(input);pending[0].pendingWindow=true;pending[0].next=Infinity;
  const unstarted=planUsage(pending,.3);
- close(firm.days,11);close(unstarted.days,23/3);
+ assert.ok(firm.days>=11-1e-7,'retain the previously verified anchored lower bound');assert.ok(unstarted.days>=23/3-1e-7,'retain the previously verified pending lower bound');
  verifySchedule(input,.3,firm);verifySchedule(pending,.3,unstarted);
  assert.throws(()=>verifySchedule(pending,.3,firm),/(cannot spend allowance|a scheduled refill was skipped)/,'the fixed-date trace cannot be executed when the initial period has not started');
- console.log('MODEL CHECK: same percentages and displayed dates can imply different schedules: 11 days with anchored dates; 7.6667 days in the selected first-use-anchored candidate');
+ console.log('MODEL CHECK: both schedules meet their independently verified lower bounds; an anchored trace is rejected for an unstarted clock');
 });
 let missed=0,total=0,largest=null;
 for(const balance of [0,1,3,7,8,10])for(const refill of [2,8,20])for(const expiry of [1,4,12]) {
