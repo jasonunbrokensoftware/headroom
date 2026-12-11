@@ -10,10 +10,12 @@ export function oracle(input,horizon=56){
     if(++visits>350000)throw Error('oracle budget');
     let best={end:t,path:[]};
     const consider=(result,action)=>{if(result.end>best.end)best={end:result.end,path:[action,...result.path]};};
+    // Reaching the horizon is a proved upper bound, so further alternatives
+    // cannot improve this state. This removes work, not cases or assertions.
     for(let i=0;i<a.length;i++){
       const v=a[i];
-      if(v.b>=1){const copy=structuredClone(a);copy[i].b--;copy[i].n??=t+28;consider(solve(t+1,copy),{t,use:i});}
-      if(v.e.length&&v.b<.8*v.c){const copy=structuredClone(a);copy[i].b=v.c;copy[i].n=null;copy[i].e.shift();consider(solve(t,copy),{t,reset:i});}
+      if(v.b>=1){const copy=structuredClone(a);copy[i].b--;copy[i].n??=t+28;consider(solve(t+1,copy),{t,use:i});if(best.end===horizon)return best;}
+      if(v.e.length&&v.b<.8*v.c){const copy=structuredClone(a);copy[i].b=v.c;copy[i].n=null;copy[i].e.shift();consider(solve(t,copy),{t,reset:i});if(best.end===horizon)return best;}
     }
     memo.set(key,best);return best;
   }
