@@ -221,11 +221,14 @@ Reset eligibility follows the covered allowance below-80-percent rule; a new
 period is modeled from first use. Unconfirmed initial full-window clocks are
 labeled conditional. Every reset-inventory subset is compared for up to eight
 known resets across at most twelve accounts; larger inventories use an explicitly
-limited search. This is a best-found strategy, not a guaranteed global optimum.
+limited search. Lookahead explores later switches and redemptions as well as the first action.
+This is a best-found strategy, not a guaranteed global optimum. Search limits
+are disclosed. Calculations run off the UI thread and obsolete results are
+discarded; failed history or disconnection cannot leave a trusted old forecast.
 Short-window future consumption, credits, and future earned resets are excluded.
 The faster-use comparison is a scenario, not a statistical confidence interval.
-See docs/usage-priority.txt and docs/logic-audit-resolution-1.2.5.md. The release
-gate is node tests/logic-gate.mjs and must pass before deployment.
+See docs/usage-priority.txt and docs/logic-audit-resolution-1.2.6.md. The release
+gate is node tests/logic-gate.mjs --full and must pass before deployment.
 
 Credential migration uses .NET cryptography and Bouncy Castle 2.6.2 for scrypt;
 its license is preserved in src/Headroom/BouncyCastle-LICENSE.txt and embedded

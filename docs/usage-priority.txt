@@ -1,5 +1,5 @@
 HEADROOM USE NEXT AND FORECAST — SHARED SCHEDULING METHOD
-Version 1.2.5; reviewed December 11, 2026
+Version 1.2.6; reviewed December 11, 2026
 
 Objective and evidence
 Recommend the first action in a modeled strategy for uninterrupted usage over
@@ -22,7 +22,9 @@ Unknown permission cannot certify usable allowance; explicit restrictions block
 recommendations. Totals distinguish inventory from permission to spend it.
 
 History and pace
-Existing append logs remain intact. The backend reconstructs valid monitoring
+Valid append-log history remains available. Invalid records and clock-rollback
+future records are preserved in quarantine; they cannot block recording new
+valid observations. History is bound to the service account/workspace identity. The backend reconstructs valid monitoring
 intervals and compactly exposes them alongside the daily/chart data. It excludes
 gaps over ten minutes, unknown/invalid balances, future observations, and
 ambiguous refill, plan or reset-count transitions. Adjacent full-to-full readings
@@ -59,6 +61,13 @@ expiry-aware and rescue strategies, including one-hour and five-minute leads,
 as well as different first actions. These leads are forecast scenarios, not
 an instruction to wait until the last possible instant to redeem.
 
+A bounded lookahead also explores future switches and redemptions at six-hour
+checkpoints, split by exact depletion, refill, restriction and expiry events.
+The earlier strategies remain feasible candidates. Each inventory subset has
+the same deterministic search budget, preserving previous candidates when an
+optional reset is added within the complete inventory search. Reaching a state
+limit is disclosed; this is not proof of a globally optimal schedule.
+
 For at most eight known reset credits and twelve accounts, every reset-inventory
 subset is evaluated. Adding an optional reset therefore retains previous
 inventory candidates within this complete inventory search. This is not an exact
@@ -68,11 +77,22 @@ optimality is made outside the complete search. Any number of accounts can still
 be tracked. Identical projections are cached without exposing mutable cache data.
 
 Presentation
+Forecasts run in a cancellable background worker. Material account, identity,
+history or scenario changes invalidate the result; a one-second countdown does
+not rerun the planner. Disconnection and failed or mismatched history withhold
+measured forecasts. Account responses and history revisions cannot overwrite
+newer state. The calculation has a time limit with an explicit retry state.
+
 Use next presents the winning first action. Later account rows are alternatives,
 not a promised fixed sequence. Expiration/deadline explanations refer to actual
 planned redemptions. No independent start-by urgency is invented. Reset actions
 show discarded balance and displaced-schedule cautions. Retained, extrapolated,
 conditional and limited-search scenarios disclose their actual basis.
+
+Missing weekly refill dates make even partially used allowances conditional;
+no automatic refill is invented before that balance runs out. Contradictory
+reset counts remain unknown. Identity matching is shared across the roster,
+totals and planning; ambiguous workspace routing cannot contribute capacity.
 
 Without a complete positive pace, favor confirmed usable balances and anchored
 refills. Only suggest a fallback reset for a known exhausted covered allowance;
@@ -86,10 +106,10 @@ unobserved time and demand blocked by exhaustion limit pace accuracy. Changes
 in model, speed, workload and plans can invalidate a forecast. The 50%-busier
 comparison is a scenario, not a confidence interval.
 
-Run node tests/logic-gate.mjs before deployment. It includes the independent
+Run node tests/logic-gate.mjs --full before deployment. It includes the independent
 hourly-grid oracle, trace replay, added-inventory comparisons, normalization,
 pace and UI regressions, and the C# parser/history audit. See
-logic-audit-2026-12-11.md for the baseline and logic-audit-resolution-1.2.5.md
+logic-audit-fresh-1.2.5.md for the fresh baseline and logic-audit-resolution-1.2.6.md
 for the corrections. Native/packaging and headless UI tests remain required.
 
 Provider references reviewed December 11, 2026

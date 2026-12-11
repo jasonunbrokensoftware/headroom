@@ -2,6 +2,8 @@
 
 Date: December 11, 2026. Production baseline: `8adb13272b570c18f88edad6ef034e0f7290a2c1` (v1.2.5). Local audit branch: `audit/fresh-1.2.5`.
 
+These baseline failures are preserved as the audit record. See the [1.2.6 resolution](logic-audit-resolution-1.2.6.md) for corrections and repeat-audit evidence.
+
 ## Verdict
 
 **The release does not pass this fresh audit.** The previous release gate passes, but the new independent checks expose additional failures. Passing the earlier targeted examples was insufficient evidence of overall correctness.
