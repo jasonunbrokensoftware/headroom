@@ -1,5 +1,5 @@
 import { createApp } from './vue.js';
-import { summarizeUsage, isAccountLoading, accountIdentity, historyBinding } from './usage-totals.js';
+import { summarizeUsage, isAccountLoading, accountIdentity, historyBinding, isFresh, fullResets } from './usage-totals.js';
 import { historySeries, plotHistory, historyColor } from './usage-history.js';
 import { themes, resolveTheme } from './appearance.js';
 import { afterFirstPaint } from './startup.js';
@@ -9,10 +9,12 @@ import { ForecastClient } from './forecast-client.js';
 let forecastClient=null;
 const forecastKey = app => JSON.stringify([app.accounts.map(a=>[historyBinding(a),a.historyIdentity,a.plan,a.signedIn,a.error,a.updatedAt,a.usage]),app.historyRevision,app.historyAt,app.historyAccount,app.paceMultiplier,app.includeResets]);
 const unavailableForecast = (message,status='unavailable') => ({status,message,rate:null,days:null,points:[],steps:[],early:false});
+const validForecastCache = app => app.analysisResult && app.analysisKey===forecastKey(app) &&
+  app.now>=app.analysisResult.now && app.now<app.analysisExpires;
 function shownForecast(app,kind) {
   if(app.connectionError||app.historyError||app.stopped)return unavailableForecast('Reconnect and refresh history for a current forecast.');
   if(app.analysisError)return unavailableForecast(app.analysisError);
-  if(!app.analysisResult || app.analysisKey!==forecastKey(app) || app.now>=app.analysisExpires)
+  if(!validForecastCache(app))
     return unavailableForecast('Calculating the account strategy…','learning');
   const result=app.analysisResult[kind],elapsed=Math.max(0,(app.now-app.analysisResult.now)/86400000),shift=n=>Number.isFinite(n)?Math.max(0,n-elapsed):n;
   return {...result,days:result.days==null?null:shift(result.days),recovery:shift(result.recovery),
@@ -32,7 +34,7 @@ createApp({
     themeSaving: false, themeError: '', themePosition: {left:0,top:0},
     about: null, aboutLoading: false, aboutError: '', aboutLinkError: '', aboutLinkUrl: '',
     histories: [], historyLoaded: false, historyBusy: false, historyError: '', historyRevision: '', historyWanted: '', accountRequest: 0, historyAt: Date.now(),
-    analysisResult:null,analysisKey:'',analysisPendingKey:'',analysisExpires:0,analysisBusy:false,analysisError:'',analysisGeneration:0,
+    analysisResult:null,analysisKey:'',analysisPendingKey:'',analysisFailedKey:'',analysisStartedAt:0,analysisExpires:0,analysisBusy:false,analysisError:'',analysisGeneration:0,
     historyAccount: 'all', historyDays: 30, historyMetric: 'remaining', paceMultiplier: 1, includeResets: true }),
   computed: { overview() { return summarizeUsage(this.accounts, this.now); },
     recommendation() {
@@ -65,28 +67,29 @@ createApp({
   watch: {
     accounts:'requestForecasts',histories:'requestForecasts',historyAccount:'requestForecasts',paceMultiplier:'requestForecasts',includeResets:'requestForecasts',
     connectionError:'requestForecasts',historyError:'requestForecasts',historyLoaded:'requestForecasts',
-    now(){if(this.now>=this.analysisExpires && !this.analysisBusy && !this.analysisError)this.requestForecasts();}
+    now(){if(!this.analysisError && (this.now<this.analysisStartedAt || this.now>=this.analysisExpires && !this.analysisBusy))this.requestForecasts();}
   },
   methods: {
     async requestForecasts() {
       if(!forecastClient)return;
       if(this.stopped || this.connectionError || this.historyError || !this.historyLoaded || this.accounts.some(isAccountLoading)) {
-        this.analysisGeneration++;forecastClient.cancel();this.analysisResult=null;this.analysisBusy=false;this.analysisPendingKey='';return;
+        this.analysisGeneration++;forecastClient.cancel();this.analysisResult=null;this.analysisKey='';this.analysisExpires=0;this.analysisStartedAt=0;this.analysisBusy=false;this.analysisPendingKey='';return;
       }
       const key=forecastKey(this);
-      if(key===this.analysisPendingKey || key===this.analysisKey && this.now<this.analysisExpires && !this.analysisError)return;
+      if(key===this.analysisFailedKey && this.analysisError)return;
+      if(key===this.analysisPendingKey && this.now>=this.analysisStartedAt || validForecastCache(this) && !this.analysisError)return;
       const generation=++this.analysisGeneration;
-      this.analysisBusy=true;this.analysisError='';this.analysisPendingKey=key;
+      this.analysisBusy=true;this.analysisError='';this.analysisFailedKey='';this.analysisPendingKey=key;this.analysisStartedAt=this.now;
       const payload=JSON.parse(JSON.stringify({accounts:this.accounts,histories:this.histories,now:this.now,activity:{account:this.historyAccount,multiplier:Number(this.paceMultiplier),resets:this.includeResets}}));
       try {
         const result=await forecastClient.run(payload);
-        if(generation!==this.analysisGeneration || key!==forecastKey(this))return;
+        if(generation!==this.analysisGeneration || key!==forecastKey(this) || this.now<payload.now)return;
         const deadlines=this.accounts.flatMap(a=>[Date.parse(a.updatedAt)+90000,...(a.usage?.quotas||[]).map(q=>q.resetsAt*1000),...(a.usage?.resets||[]).map(r=>r.expiresAt*1000)]).filter(t=>Number.isFinite(t)&&t>payload.now);
         const firstEvents=[result.overview,result.detail].flatMap(f=>[f.steps?.[0]?.until,f.recovery]).filter(t=>Number.isFinite(t)&&t>0).map(t=>payload.now+t*86400000);
         this.analysisExpires=Math.min(payload.now+60000,...deadlines,...firstEvents);
         this.analysisResult=result;this.analysisKey=key;
       }
-      catch(e){if(generation===this.analysisGeneration && e.name!=='AbortError'){this.analysisResult=null;this.analysisError=e.message;}}
+      catch(e){if(generation===this.analysisGeneration && e.name!=='AbortError'){this.analysisResult=null;this.analysisError=e.message;this.analysisFailedKey=key;}}
       finally {if(generation===this.analysisGeneration){this.analysisBusy=false;this.analysisPendingKey='';}}
     },
     prioritySummary(item) {
@@ -207,11 +210,12 @@ createApp({
     async cancelLogin() { await this.action(() => this.api('/login/cancel', 'POST')); },
     async openLogin() { await this.action(() => this.api('/login/open', 'POST')); },
     async copyLink() { try { await navigator.clipboard.writeText(this.login.url); this.copyStatus = 'Link copied. Paste it into the browser profile you want.'; } catch { this.copyStatus = 'Select the sign-in link above and press Ctrl+C to copy it.'; } },
-    async refreshAll() { this.analysisError='';this.analysisExpires=0;this.requestForecasts();if (!this.loaded) { this.loading = true; await this.load(); return; } this.refreshing = true; await this.action(() => this.api('/refresh', 'POST')); this.refreshing = false; },
+    async refreshAll() { this.analysisFailedKey='';this.analysisError='';this.analysisExpires=0;this.requestForecasts();if (!this.loaded) { this.loading = true; await this.load(); return; } this.refreshing = true; await this.action(() => this.api('/refresh', 'POST')); this.refreshing = false; },
     windowAction(action, details = {}) { window.external?.sendMessage?.(JSON.stringify({ action, ...details })); },
     titleDown(event) { if (event.button !== 0) return; event.preventDefault(); this.windowAction(event.detail === 2 ? 'maximize' : 'drag', { x: Math.round(event.screenX), y: Math.round(event.screenY) }); },
     resizeDown(event, edge) { if (event.button === 0) this.windowAction('resize', { edge, x: Math.round(event.screenX), y: Math.round(event.screenY) }); },
-    isStale(a) { return a.usage && (a.error || !a.updatedAt || this.now - new Date(a.updatedAt).getTime() > 90000); },
+    isStale(a) { return a.usage && !isFresh(a,this.now); },
+    resetInventory(a) { return isFresh(a,this.now) ? fullResets(a.usage,this.now/1000) : {count:null,resets:[],unknown:1,expired:0}; },
     isLoading: isAccountLoading,
     needsSignIn(a) { return !this.isLoading(a) && ((!a.signedIn && !!a.updatedAt) || /\b401\b|\bunauthorized\b|\bnot (?:logged|signed) in\b|\b(?:token|session|credentials?)\b.{0,30}\b(?:expired|invalid|revoked)\b|\b(?:expired|invalid|revoked)\b.{0,30}\b(?:token|session|credentials?)\b|\brefresh_token_(?:expired|reused|invalidated)\b|\bre-?authenticate\b/i.test(a.error || '')); },
     accountStatus(a) { return this.isLoading(a) ? 'Checking…' : a.busy ? 'Refreshing…' : this.needsSignIn(a) ? 'Sign in needed' : this.isStale(a) ? 'Stale' : a.error ? 'Unavailable' : a.usage?.ordinaryUsageAllowed === false ? 'Limit reached' : a.usage?.ordinaryUsageAllowed == null ? 'Usage unconfirmed' : 'Connected'; },

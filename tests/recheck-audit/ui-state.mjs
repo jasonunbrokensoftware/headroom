@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
-import {summarizeUsage,isAccountLoading,isFresh,accountIdentity,historyBinding} from '../../src/Headroom/wwwroot/usage-totals.js';
+import {summarizeUsage,isAccountLoading,isFresh,accountIdentity,historyBinding,fullResets} from '../../src/Headroom/wwwroot/usage-totals.js';
 import {recommendUsage} from '../../src/Headroom/wwwroot/usage-priority.js';
 const now=Date.parse('2026-12-11T23:00:00Z');
 const account=()=>({id:'a',email:'a@example.test',workspace:'Personal',workspaceId:'a',historyIdentity:'history-a',plan:'prolite',signedIn:true,error:null,busy:false,updatedAt:new Date(now).toISOString(),usage:{ordinaryUsageAllowed:true,resetCount:0,resets:[],quotas:[{bucketId:'codex',window:'Weekly',windowMinutes:10080,windowState:'anchored',remaining:50,resetsAt:now/1000+86400}]}});
 let source=(await readFile(new URL('../../src/Headroom/wwwroot/app.js',import.meta.url),'utf8')).replace(/^import .*;\r?\n/gm,'');
 source+='\nglobalThis.audit={config,shownForecast,forecastKey,setClient:value=>forecastClient=value};';
 function fixture(){
- const sandbox={config:null,createApp:c=>(sandbox.config=c,{mount(){}}),location:{hash:''},sessionStorage:{getItem:()=>''},document:{documentElement:{dataset:{theme:'ember'}}},themes:[],resolveTheme:()=>({id:'ember'}),summarizeUsage,isAccountLoading,accountIdentity,historyBinding,recommendUsage,Date,console};
+ const sandbox={config:null,createApp:c=>(sandbox.config=c,{mount(){}}),location:{hash:''},sessionStorage:{getItem:()=>''},document:{documentElement:{dataset:{theme:'ember'}}},themes:[],resolveTheme:()=>({id:'ember'}),summarizeUsage,isAccountLoading,isFresh,fullResets,accountIdentity,historyBinding,recommendUsage,Date,console};
  vm.createContext(sandbox);vm.runInContext(source,sandbox);const api=sandbox.audit,app=api.config.data();
  Object.assign(app,{accounts:[account()],histories:[],historyLoaded:true,loaded:true,historyAt:now,historyRevision:'1',now});
  for(const [key,fn]of Object.entries(api.config.methods))app[key]=fn.bind(app);
