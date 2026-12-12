@@ -17,7 +17,9 @@ function shownForecast(app,kind) {
   if(!validForecastCache(app))
     return unavailableForecast('Calculating the account strategy…','learning');
   const result=app.analysisResult[kind],elapsed=Math.max(0,(app.now-app.analysisResult.now)/86400000),shift=n=>Number.isFinite(n)?Math.max(0,n-elapsed):n;
-  return {...result,days:result.days==null?null:shift(result.days),recovery:shift(result.recovery),
+  // Reaching the horizon gives a lower bound, not a date of exhaustion.
+  const remaining=n=>n>=30?n:shift(n);
+  return {...result,days:result.days==null?null:remaining(result.days),fasterDays:remaining(result.fasterDays),recovery:shift(result.recovery),
     steps:result.steps?.map(s=>({...s,day:shift(s.day),until:shift(s.until),resetExpiresAt:shift(s.resetExpiresAt),displaced:shift(s.displaced),nextRefill:shift(s.nextRefill)})),
     points:result.points.map(p=>({...p,day:shift(p.day)}))};
 }
