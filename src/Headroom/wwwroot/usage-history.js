@@ -46,10 +46,13 @@ export function reconcileHistories(accounts,histories,now) {
         for(let j=i;j<end;j++)if(events[j].start)active.set(events[j].rank,events[j].row);
         last=at;i=end;
       }
-      const points=[...new Map(sources.slice().reverse().flatMap(h=>(h.points||[]).map(p=>[p.at,p]))).values()].sort((a,b)=>a.at-b.at);
-      const tokenSources=sources.slice().sort((a,b)=>(Date.parse(a.tokens?.updatedAt)||0)-(Date.parse(b.tokens?.updatedAt)||0));
-      const days=[...new Map(tokenSources.flatMap(h=>(h.tokens?.days||[]).filter(Boolean).map(d=>[d.date,d]))).values()];
-      combined={...combined,intervals,points,tokens:{...tokenSources.at(-1)?.tokens,days}};
+      combined={...combined,intervals};
+    }
+    // Chart values have their own chronology, independent of pace coverage.
+    if(sources.length>1) {
+      const ordered=sources.slice().sort((a,b)=>(b.identity||b.accountId).localeCompare(a.identity||a.accountId));
+      const points=[...new Map(ordered.flatMap(h=>(h.points||[]).map(p=>[p.at,p]))).values()].sort((a,b)=>a.at-b.at);
+      combined={...combined,points,tokens:mergeTokenHistories(sources,now)};
     }
     for(const account of aliases)result.push({...combined,accountId:account.id,identity:account.historyIdentity||combined.identity});
   }
@@ -169,6 +172,26 @@ function tokenDays(value) {
     new Date(d.date+'T00:00:00Z').toISOString().slice(0,10)===d.date &&
     Number.isSafeInteger(d.tokens) && d.tokens>=0);
   return [...new Map(valid.map(d=>[d.date,d])).values()].sort((a,b)=>a.date.localeCompare(b.date));
+}
+// Resolve each value by its own last report. The download timestamp is only a
+// compatibility fallback for old payloads, never a promotion of retained values.
+function mergeTokenHistories(sources,now) {
+  const ordered=sources.slice().sort((a,b)=>(a.identity||a.accountId).localeCompare(b.identity||b.accountId));
+  const reports=ordered.map(h=>h.tokens).filter(Boolean), days=new Map();
+  const stamp=at=>{const value=Date.parse(at);return finite(value)&&value<=now?value:-Infinity;};
+  const order=(revision,at)=>Number.isSafeInteger(revision)&&revision>=0?revision:stamp(at);
+  let lifetime=null,newest=null;
+  for(const report of reports) {
+    if(!newest||stamp(report.updatedAt)>stamp(newest.updatedAt))newest=report;
+    if(Number.isSafeInteger(report.lifetimeTokens)&&report.lifetimeTokens>=0 &&
+      (!lifetime||order(report.lifetimeRevision,report.lifetimeUpdatedAt??report.updatedAt)>order(lifetime.lifetimeRevision,lifetime.lifetimeUpdatedAt??lifetime.updatedAt)))lifetime=report;
+    for(const day of tokenDays(report.days)) {
+      const value={...day,updatedAt:day.updatedAt??report.updatedAt??null},previous=days.get(day.date);
+      if(!previous||order(value.revision,value.updatedAt)>order(previous.revision,previous.updatedAt))days.set(day.date,value);
+    }
+  }
+  return {...newest,days:reports.some(t=>Array.isArray(t.days))?[...days.values()].sort((a,b)=>a.date.localeCompare(b.date)):null,
+    lifetimeTokens:lifetime?.lifetimeTokens??null,lifetimeUpdatedAt:lifetime?.lifetimeUpdatedAt??lifetime?.updatedAt??null,lifetimeRevision:lifetime?.lifetimeRevision??null};
 }
 const colors = ['#aebeFF','#92ddbd','#f2c785','#d2a5f4','#87cced','#ed9db3','#b9d58b'];
 export const historyColor = (index, palette = colors) => palette[Math.max(0,index) % palette.length];

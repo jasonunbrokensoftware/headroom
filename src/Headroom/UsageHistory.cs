@@ -6,8 +6,8 @@ using System.Text.Json;
 namespace Headroom;
 
 public record HistoryBinding(string Key, List<string> Sources);
-public record TokenDay(string Date, long Tokens);
-public record TokenHistory(List<TokenDay>? Days, long? LifetimeTokens, DateTimeOffset? UpdatedAt);
+public record TokenDay(string Date, long Tokens, DateTimeOffset? UpdatedAt = null, long? Revision = null);
+public record TokenHistory(List<TokenDay>? Days, long? LifetimeTokens, DateTimeOffset? UpdatedAt, DateTimeOffset? LifetimeUpdatedAt = null, long? LifetimeRevision = null);
 public record UsageObservation(long At, string? Plan, Usage Usage);
 public record HistoryPoint(long At, double? Remaining, int? Resets);
 public record ObservedInterval(long Start, long End, string? Plan, double ConsumedPercent);
@@ -140,7 +140,7 @@ internal sealed class UsageHistory(string directory)
                 var saved = JsonSerializer.Deserialize(File.ReadAllText(FileFor(key, ".tokens.json")), AppJson.Default.TokenHistory);
                 entry.Tokens = NormalizeTokens(saved);
                 if (saved is not null && (saved.LifetimeTokens != entry.Tokens.LifetimeTokens ||
-                    saved.Days is not null && !saved.Days.SequenceEqual(entry.Tokens.Days ?? [])))
+                    saved.Days is not null && !saved.Days.Select(d => (d?.Date, d?.Tokens)).SequenceEqual((entry.Tokens.Days ?? []).Select(d => (d?.Date, d?.Tokens)))))
                     entry.IntegrityWarning = "Invalid saved token history was excluded; intact history is still available.";
             }
         }
@@ -150,12 +150,20 @@ internal sealed class UsageHistory(string directory)
     }
     // Persisted input needs the same validation as a new service response.
     // Last valid value wins for duplicate dates; subsequent downloads upsert it.
+    private const long MaxRevision = 9007199254740991; // exact in both JSON/JS and C#
+    private static long ReportOrder(long? revision, DateTimeOffset? at, DateTimeOffset? now = null) =>
+        revision is >= 0 and <= MaxRevision ? revision.Value :
+        at is not null && (now is null || at <= now) ? at.Value.ToUnixTimeMilliseconds() : long.MinValue;
     private static TokenHistory NormalizeTokens(TokenHistory? value)
     {
         var days = value?.Days?.Where(d => d is not null && d.Tokens >= 0 &&
             DateOnly.TryParseExact(d.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
-            .GroupBy(d => d.Date).Select(g => g.Last()).OrderBy(d => d.Date).TakeLast(730).ToList();
-        return new(days, value?.LifetimeTokens is >= 0 ? value.LifetimeTokens : null, value?.UpdatedAt);
+            .GroupBy(d => d.Date).Select(g => g.Last()).OrderBy(d => d.Date).TakeLast(730)
+            // Legacy files have only a snapshot timestamp. Freeze it per value
+            // before any later partial download advances the snapshot timestamp.
+            .Select(d => d with { UpdatedAt = d.UpdatedAt ?? value?.UpdatedAt, Revision = d.Revision is >= 0 and <= MaxRevision ? d.Revision : null }).ToList();
+        return new(days, value?.LifetimeTokens is >= 0 ? value.LifetimeTokens : null, value?.UpdatedAt,
+            value?.LifetimeTokens is >= 0 ? value.LifetimeUpdatedAt ?? value.UpdatedAt : null, value?.LifetimeRevision is >= 0 and <= MaxRevision ? value.LifetimeRevision : null);
     }
     private static bool Valid(UsageObservation? point) => point is { At: >= -62135596800 and < 253402300799, Usage.Quotas: not null } &&
         point.Usage.Quotas.All(q => q is not null && (q.BucketId ?? q.Bucket) is not null &&
@@ -231,17 +239,31 @@ internal sealed class UsageHistory(string directory)
             string key = Identity(account);
             var entry = Get(key);
             var days = result.Field("dailyUsageBuckets");
-            List<TokenDay>? merged = NormalizeTokens(entry.Tokens).Days;
+            var prior = NormalizeTokens(entry.Tokens);
+            // A receipt sequence keeps explicit newer reports authoritative even
+            // if the wall clock moves backward. It is local to known aliases;
+            // no unrelated users' files are scanned or changed.
+            var keys = Bindings().Values.Where(b => b.Key == key || b.Sources.Contains(key))
+                .SelectMany(b => b.Sources).Append(key).Distinct();
+            long lastRevision = keys.Select(Get).SelectMany(e => (e.Tokens.Days ?? [])
+                .Select(d => ReportOrder(d.Revision, d.UpdatedAt))
+                .Append(ReportOrder(e.Tokens.LifetimeRevision, e.Tokens.LifetimeUpdatedAt))).Max();
+            if (lastRevision >= MaxRevision) throw new InvalidDataException("Saved token report sequence is invalid.");
+            long revision = Math.Max(now.ToUnixTimeMilliseconds(), lastRevision + 1);
+            List<TokenDay>? merged = prior.Days;
             if (days.ValueKind == JsonValueKind.Array)
             {
-                var map = (merged ?? []).ToDictionary(d => d.Date, d => d.Tokens);
+                var map = (merged ?? []).ToDictionary(d => d.Date);
                 foreach (var day in days.EnumerateArray())
                     if (day.Field("startDate").Text() is string date && DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _) &&
-                        day.Field("tokens").Number() is long tokens && tokens >= 0) map[date] = tokens;
+                        day.Field("tokens").Number() is long tokens && tokens >= 0) map[date] = new(date, tokens, now, revision);
                 // Upsert, never add repeated downloads. Missing dates are not invented zeroes.
-                merged = map.OrderBy(p => p.Key).TakeLast(730).Select(p => new TokenDay(p.Key, p.Value)).ToList();
+                merged = map.OrderBy(p => p.Key).TakeLast(730).Select(p => p.Value).ToList();
             }
-            entry.Tokens = new(merged, result.Field("summary").Field("lifetimeTokens").Number() is long lifetime && lifetime >= 0 ? lifetime : entry.Tokens.LifetimeTokens, now);
+            long? lifetime = result.Field("summary").Field("lifetimeTokens").Number();
+            bool hasLifetime = lifetime is >= 0;
+            entry.Tokens = new(merged, hasLifetime ? lifetime : prior.LifetimeTokens, now,
+                hasLifetime ? now : prior.LifetimeUpdatedAt, hasLifetime ? revision : prior.LifetimeRevision);
             string temporary = FileFor(key, ".tokens.json.tmp");
             File.WriteAllText(temporary, JsonSerializer.Serialize(entry.Tokens, AppJson.Default.TokenHistory));
             File.Move(temporary, FileFor(key, ".tokens.json"), true);
@@ -259,12 +281,20 @@ internal sealed class UsageHistory(string directory)
             var sources = keys.Select(k => (Key: k, Entry: Get(k), Intervals: Intervals(Get(k).Observations, until - 30 * 86400, until)))
                 .OrderByDescending(s => s.Intervals.Where(i => HasPacePlan(i.Plan)).Sum(i => i.End - i.Start)).ThenBy(s => s.Key, StringComparer.Ordinal).ToList();
             var intervals = CombineIntervals(sources.Select(s => s.Intervals).ToList());
-            var points = sources.SelectMany(s => s.Entry.Observations.Where(p => p.At >= until - 90 * 86400 && p.At <= until)
-                .GroupBy(p => p.At / 900).Select(g => g.Last())).DistinctBy(p => p.At / 900).OrderBy(p => p.At)
+            // Coverage ranks interval evidence, not the age of chart readings.
+            // Sort source keys first so equal-time conflicts have a stable winner.
+            var ordered = sources.OrderBy(s => s.Key, StringComparer.Ordinal).ToList();
+            var points = ordered.SelectMany(s => s.Entry.Observations.Where(p => p.At >= until - 90 * 86400 && p.At <= until))
+                .OrderByDescending(p => p.At).DistinctBy(p => p.At / 900).OrderBy(p => p.At)
                 .Select(p => new HistoryPoint(p.At, Weekly(p.Usage)?.Remaining, p.Usage.ResetCount)).ToList();
-            var tokens = sources.Select(s => s.Entry.Tokens).OrderByDescending(t => t.UpdatedAt).ToList();
-            var days = tokens.Any(t => t.Days is not null) ? tokens.SelectMany(t => t.Days ?? []).DistinctBy(d => d.Date).OrderBy(d => d.Date).TakeLast(730).ToList() : null;
-            var combinedTokens = new TokenHistory(days, tokens.FirstOrDefault(t => t.LifetimeTokens is not null)?.LifetimeTokens, tokens.FirstOrDefault()?.UpdatedAt);
+            var tokens = ordered.Select(s => s.Entry.Tokens).ToList();
+
+            // An unrelated download must not promote old daily/lifetime values.
+            // Future timestamps after a clock correction cannot outrank a new report.
+            var days = tokens.Any(t => t.Days is not null) ? tokens.SelectMany(t => t.Days ?? [])
+                .OrderByDescending(d => ReportOrder(d.Revision, d.UpdatedAt, now)).DistinctBy(d => d.Date).OrderBy(d => d.Date).TakeLast(730).ToList() : null;
+            var lifetime = tokens.Where(t => t.LifetimeTokens is not null).OrderByDescending(t => ReportOrder(t.LifetimeRevision, t.LifetimeUpdatedAt, now)).FirstOrDefault();
+            var combinedTokens = new TokenHistory(days, lifetime?.LifetimeTokens, tokens.Max(t => t.UpdatedAt), lifetime?.LifetimeUpdatedAt, lifetime?.LifetimeRevision);
             var errors = sources.Select(s => s.Entry.Error ?? s.Entry.IntegrityWarning).Where(e => e is not null).Distinct().ToList();
             return new(account.Id, key, combinedTokens, points, ObserveIntervals(intervals),
                 sources.SelectMany(s => s.Entry.Observations).Where(p => p.At <= until).Select(p => (long?)p.At).Min(),
