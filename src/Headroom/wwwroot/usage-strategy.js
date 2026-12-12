@@ -166,6 +166,25 @@ function inventories(models) {
   const limit=Math.max(4,Math.floor(256/Math.max(1,models.length)));
   return {limited:true,variants:variants.slice(0,limit)};
 }
+// This is an upper bound, never a forecast: allow every credit at full value
+// and free refills on the earliest repeating clock, without expiry, discarded
+// balances or restrictions. If a real trace reaches it, more search cannot help.
+export function runwayUpperBound(models,rate,horizon=30) {
+  if(!(rate>0)||!finite(rate)||!finite(horizon)||horizon<0)return horizon;
+  let bound=horizon;
+  for(let iteration=0;iteration<128;iteration++) {
+    const supply=models.reduce((sum,a)=>{
+      const earliest=Math.min(a.next,a.pendingWindow||a.resets.length?7:Infinity);
+      return sum+a.balance+a.resets.length*a.capacity+
+        Math.max(0,Math.ceil((bound-earliest+EPS)/7))*a.capacity;
+    },0);
+    if(!finite(supply)||supply<0)return horizon;
+    const tighter=Math.min(bound,supply/rate);
+    if(bound-tighter<=EPS)return bound;
+    bound=tighter;
+  }
+  return bound;
+}
 const planCache=new Map(), searchCache=new Map();
 export function planUsage(input,dailyRate,horizon=30,useResets=true) {
   const models=input.map((a,i)=>({...a,id:a.id??String(i),next:a.pendingWindow?Infinity:a.next,
@@ -192,7 +211,8 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true) {
   }
   let result={...rollout(best.variant,dailyRate,horizon,best.policy,best.first,true),strategy:best.policy,
     limitedSearch:inventory.limited,ignoredResets:models.reduce((s,a)=>s+a.resets.length,0)-best.variant.reduce((s,a)=>s+a.resets.length,0)};
-  if(models.length>1 && result.days<horizon-EPS) {
+  const ceiling=runwayUpperBound(models,dailyRate,horizon);
+  if(models.length>1 && result.days<ceiling-EPS) {
     let limited=false,visited=0;
     // Each variant gets a deterministic budget based only on its own complexity.
     // Adding an optional credit therefore retains every earlier candidate,
@@ -203,15 +223,28 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true) {
       if(!search) {
         const creditCount=variant.reduce((sum,a)=>sum+a.resets.length,0);
         const complexity=2**Math.max(0,creditCount-3);
-        const breadth=beamSchedule(variant,dailyRate,horizon,{width:models.length<=3?128:48,
+        const evaluate=(time,state,trace)=>{
+          const remaining=variant.map((a,i)=>({...a,balance:state.b[i],next:state.next[i]-time,
+            availableAt:Math.max(0,state.available[i]-time),shortEligibleUntil:Math.max(0,state.eligible[i]-time),
+            useDeadline:(a.useDeadline??Infinity)-time,pendingWindow:state.pending[i],
+            resets:a.resets.slice(state.index[i]).map(t=>t-time)}));
+          let continuation=null,policy=null;
+          for(const candidate of creditCount?['preserve','expiry','rescue']:['none']) {
+            const projected=rollout(remaining,dailyRate,horizon-time,candidate);
+            if(better(projected,continuation)){continuation=projected;policy=candidate;}
+          }
+          return trace?rollout(remaining,dailyRate,horizon-time,policy,null,true):continuation;
+        };
+        const breadth=beamSchedule(variant,dailyRate,horizon,{width:models.length<=3?32:16,evaluate,
           maxStates:Math.max(2000,Math.floor((models.length<=3?60000:12000)/complexity))});
         search=breadth;
-        if(!breadth.result || breadth.result.days<horizon-EPS) {
+        const variantCeiling=runwayUpperBound(variant,dailyRate,horizon);
+        if(!breadth.result || breadth.result.days<variantCeiling-EPS) {
           for(const order of ['account','renewal']) {
-            const depth=searchSchedule(variant,dailyRate,horizon,{maxStates:Math.max(2000,Math.floor((order==='account'?(models.length<=2?150000:models.length===3?(creditCount>=3?350000:50000):12000):12000)/complexity)),maxMilliseconds:Infinity,order});
+            const depth=searchSchedule(variant,dailyRate,horizon,{maxStates:Math.max(2000,Math.floor((order==='account'?(models.length<=2?150000:models.length===3?350000:12000):12000)/complexity)),maxMilliseconds:Infinity,order});
             search={limited:search.limited||depth.limited,visited:search.visited+depth.visited,
               result:depth.result&&(!search.result||better(depth.result,search.result))?depth.result:search.result};
-            if(search.result?.days>=horizon-EPS)break;
+            if(search.result?.days>=variantCeiling-EPS)break;
           }
         }
         if(searchCache.size>=128)searchCache.delete(searchCache.keys().next().value);
@@ -220,7 +253,7 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true) {
       limited ||= search.limited;visited+=search.visited;
       if(search.result && better(search.result,result)) result={...search.result,limitedSearch:inventory.limited,
         ignoredResets:models.reduce((s,a)=>s+a.resets.length,0)-variant.reduce((s,a)=>s+a.resets.length,0)};
-      if(result.days>=horizon-EPS)break;
+      if(result.days>=ceiling-EPS)break;
     }
     result.limitedSearch ||= limited;result.searchLimited=limited;result.searchStates=visited;result.searchGridHours=6;
   }
