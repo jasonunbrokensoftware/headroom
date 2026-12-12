@@ -3,7 +3,7 @@
 // Six-hour checkpoints allow intentional intermediate switches; exact depletion,
 // refill, restriction and expiry events split those intervals when necessary.
 const EPS=1e-8,finite=Number.isFinite,QUANTUM=.25;
-export function searchSchedule(input,rate,horizon,{maxStates=200000,maxMilliseconds=1200,order='account'}={}) {
+export function searchSchedule(input,rate,horizon,{maxStates=200000,maxMilliseconds=1200,order='account',startClocks=false}={}) {
  const started=performance.now(), memo=new Map();let visited=0,limited=false;
  const capacities=input.map(a=>a.capacity),credits=input.map(a=>a.resets),n=input.length;
  const copy=s=>({b:[...s.b],next:[...s.next],index:[...s.index],available:[...s.available],eligible:[...s.eligible],pending:[...s.pending]});
@@ -41,7 +41,10 @@ export function searchSchedule(input,rate,horizon,{maxStates=200000,maxMilliseco
   const targets=Array.from({length:n},(_,i)=>i);
   if(order==='renewal')targets.sort((a,b)=>Number(s.pending[b])-Number(s.pending[a])||(s.next[a]-s.next[b]||a-b));
   for(const target of targets){
-   if(usable(target))choices.push({target,spend:target,redeem:false});
+   if(usable(target)) {
+    if(startClocks&&s.pending[target])choices.push({target,spend:target,redeem:false,startClock:true});
+    choices.push({target,spend:target,redeem:false});
+   }
    if(redemptions.includes(target))choices.push({target,spend:target,redeem:true});
   }
   let best=null;
@@ -59,6 +62,7 @@ export function searchSchedule(input,rate,horizon,{maxStates=200000,maxMilliseco
    }
    if(!choice.redeem && end-t<=EPS)continue;
    step.until=end;step.nextRefill=c.next[a];
+   if(choice.startClock){end=Math.min(end,t+1/1440);step.until=end;step.startClock=true;}
    const before=amount(c);c.b[w]=Math.max(0,c.b[w]-(end-t)*rate);
    const suffix=solve(end,c);if(!suffix){if(limited)break;continue;}
    const candidate={days:suffix.days,recovery:suffix.recovery,redemptions:suffix.redemptions+Number(choice.redeem),waste:suffix.waste+waste,tail:{step,before,after:amount(c),next:suffix.tail}};

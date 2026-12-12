@@ -260,6 +260,12 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true) {
           search={limited:search.limited||clocks.limited,visited:search.visited+clocks.visited,
             result:clocks.result&&(!search.result||better(clocks.result,search.result))?clocks.result:search.result};
         }
+        if(!search.result || search.result.days<variantCeiling-EPS) {
+          const clocks=searchSchedule(variant,dailyRate,horizon,{startClocks:true,maxMilliseconds:Infinity,
+            maxStates:Math.max(2000,Math.floor((models.length<=2?150000:20000)/complexity))});
+          search={limited:search.limited||clocks.limited,visited:search.visited+clocks.visited,
+            result:clocks.result&&(!search.result||better(clocks.result,search.result))?clocks.result:search.result};
+        }
         if(searchCache.size>=128)searchCache.delete(searchCache.keys().next().value);
         searchCache.set(searchKey,search);
       }

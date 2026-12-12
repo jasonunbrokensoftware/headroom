@@ -3,6 +3,7 @@ import {planUsage,prepareUsage} from '../src/Headroom/wwwroot/usage-strategy.js'
 import {forecastUsage} from '../src/Headroom/wwwroot/usage-history.js';
 import {recommendUsage} from '../src/Headroom/wwwroot/usage-priority.js';
 import {replay} from './fresh-audit/ledger.mjs';
+import {clockOracle} from './clock-oracle.mjs';
 import {verifySchedule} from './audit-schedule-verifier.mjs';
 
 export const models=[{id:'a',capacity:1,balance:1,next:Infinity,pendingWindow:true,availableAt:0,resets:[]},
@@ -45,3 +46,15 @@ const noTime=[{id:'a',spendingId:'a',action:'use',day:0,until:0}];
 assert.throws(()=>replay(models,noTime,rate,0),/only redemption/);
 assert.throws(()=>verifySchedule(models,rate,{days:0,steps:noTime,redemptions:0}),/only redemption/);
 console.log('PASS clock-start witness, independent conservation, shared forecast/recommendation, and explicit brief-work instruction');
+
+// The fresh fine-clock audit found this later-redemption case. Scale the
+// independent minute-unit input to supported Pro 200/Pro 100 capacities.
+const later=[{id:'a',capacity:2,balance:2,next:Infinity,pendingWindow:true,availableAt:0,resets:[4]},
+ {id:'b',capacity:1,balance:1,next:Infinity,pendingWindow:true,availableAt:0,resets:[3.75]}];
+const laterFixture=fixture(later,2/3),reference=clockOracle([{c:4320,b:4320,n:null,e:[5760]},{c:2160,b:2160,n:null,e:[5400]}]);
+const laterForecast=forecastUsage(laterFixture.accounts,laterFixture.histories,laterFixture.now);
+replay(later,laterForecast.steps,2/3,laterForecast.days);verifySchedule(later,2/3,laterForecast);
+assert.ok(laterForecast.days>=reference.end/1440-1e-6,'Later clock starts must retain the independent reset witness');
+const laterNext=recommendUsage(laterFixture.accounts,laterFixture.now,laterForecast.rate,laterForecast);
+assert.equal(laterNext.next.id,laterForecast.first.id);assert.equal(laterNext.next.action,laterForecast.first.action);
+console.log('PASS clock starts after later redemption retain the saved fine-clock reference schedule');
