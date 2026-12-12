@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {forecastUsage} from '../../src/Headroom/wwwroot/usage-history.js';
-import {recommendUsage} from '../../src/Headroom/wwwroot/usage-priority.js';
+import {uiModel} from '../ui-model.mjs';
 import {prepareUsage} from '../../src/Headroom/wwwroot/usage-strategy.js';
 import {verifySchedule} from '../audit-schedule-verifier.mjs';
 import {replay} from '../fresh-audit/ledger.mjs';
@@ -19,7 +19,12 @@ const histories=[
  {accountId:'b',identity:'b',intervals:[{start:sec-7*3600,end:sec-1,plan:'prolite',consumedPercent:0}]}
 ];
 const correct=forecastUsage(accounts,histories,now), stale=forecastUsage(accounts,histories,snapshot);
-const choice=recommendUsage(accounts,snapshot,stale.rate,stale);
+// The defect is the UI choosing an old clock, not rejection of actual future
+// input by the pure calculator. Exercise the production response path here.
+const {app}=await uiModel(accounts,histories,snapshot,now);
+await app.loadHistory();await app.requestForecasts();
+const choice=app.recommendation;
+assert.ok(stale.rate<correct.rate,'genuinely future intervals must still be excluded at the old clock');
 const models=prepareUsage(accounts,now).entries.map(e=>e.model);
 verifySchedule(models,correct.rate,correct);replay(models,correct.steps,correct.rate,correct.days);
 // At 84% per seven hours, the last reported 17% lasts 85 minutes. B's reset expires

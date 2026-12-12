@@ -133,7 +133,10 @@ createApp({
         const result=await this.api('/history');
         if(this.stopped || revision!==this.historyWanted || this.accounts.some(a=>bindings.get(a.id)!==historyBinding(a)))return;
         this.histories=result.accounts.filter(h=>this.accounts.some(a=>a.id===h.accountId && (!a.historyIdentity || a.historyIdentity===h.identity)));
-        this.historyRevision=revision;this.historyAt=Date.now();this.historyLoaded=true;this.historyError='';
+        // A history response can include observations newer than the last account
+        // poll. Evaluate it at receipt time, while retaining clock-rollback guards.
+        this.now=Date.now();this.historyAt=this.now;
+        this.historyRevision=revision;this.historyLoaded=true;this.historyError='';
       }
       catch {this.historyError='History could not be loaded. Current account readings are still available.';}
       finally {
