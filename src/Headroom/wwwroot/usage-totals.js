@@ -15,7 +15,12 @@ const fraction = value => Math.max(0, Math.min(100, value)) / 100;
 // bridge by email only when exactly one known personal workspace matches.
 export const accountIdentity = (account, accounts = []) => {
   const email=account.email?.trim().toLowerCase();
-  const personal=a=>a.workspace==='Personal' && ['free','go','plus','prolite','pro','promax'].includes(a.plan);
+  const personal=a=>{
+    const weeks=(a.usage?.quotas||[]).filter(q=>(q.bucketId||q.bucket||'').toLowerCase()==='codex' &&
+      (q.windowMinutes===10080 || (!q.windowMinutes && q.window==='Weekly')));
+    // Use the same authoritative quota plan as the capacity calculation.
+    return ['free','go','plus','prolite','pro','promax'].includes((weeks.length===1?weeks[0].plan:null)||a.plan);
+  };
   const routing=a=>a.workspaceId || a.usage?.accountId || null;
   const conflicting=a=>a.workspaceId && a.usage?.accountId && a.workspaceId!==a.usage.accountId;
   const unknown=()=>JSON.stringify(['unconfirmed',account.id]);
@@ -24,7 +29,7 @@ export const accountIdentity = (account, accounts = []) => {
   if(personal(account) && workspace) return JSON.stringify(['personal-workspace',workspace]);
   if(!email) return unknown();
   if(workspace) return JSON.stringify([email,'workspace',workspace]);
-  if(personal(account)) {
+  if(personal(account) && account.workspace==='Personal') {
     const known=[...new Set(accounts.filter(a=>a.email?.trim().toLowerCase()===email && personal(a) && !conflicting(a) && routing(a)).map(routing))];
     if(known.length===1) return JSON.stringify(['personal-workspace',known[0]]);
     if(!known.length) return JSON.stringify([email,'personal']);
