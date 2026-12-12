@@ -58,8 +58,14 @@ internal static class HistoryTests
         check(rebuilt.ObservedDays.Sum(d => d.CoveredSeconds) == 421 * 60 &&
             originalLog.SequenceEqual(File.ReadAllBytes(Path.Combine(directory, "history", saved))),
             "Existing saved history is reconstructed across moving full-window estimates without rewriting the log");
-        var state = new UsageHistory(directory).WithWindowState(identity, Usage(100, now.AddHours(7).AddDays(7).ToUnixTimeSeconds()));
-        check(state.Quotas[0].WindowState=="pending", "Moving full-window estimates retain first-use state");
+        var clocks = new UsageHistory(directory);
+        long lastEstimate = now.AddHours(7).AddDays(7).ToUnixTimeSeconds();
+        var moving = clocks.WithWindowState(identity, Usage(100, lastEstimate), now.AddHours(7));
+        check(moving.Quotas[0].WindowState=="pending", "Moving full-window estimates retain first-use state at their observation time");
+        var fixedFull = clocks.WithWindowState(identity, Usage(100, lastEstimate), now.AddHours(7).AddMinutes(1));
+        check(fixedFull.Quotas[0].WindowState=="unknown", "Newer fixed rounded-full dates override older moving estimates");
+        var started = clocks.WithWindowState(identity, Usage(99, lastEstimate), now.AddHours(7).AddMinutes(1));
+        check(started.Quotas[0].WindowState=="anchored", "Visible consumption confirms a running allowance window");
         File.Delete(Path.Combine(directory, "history", saved));
         store.Record(identity, Usage(50), now);
         store.Record(identity, Usage(50), now.AddMinutes(1));
