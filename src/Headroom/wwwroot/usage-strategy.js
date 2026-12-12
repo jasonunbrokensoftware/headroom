@@ -254,15 +254,15 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true) {
           }
         }
         if(!search.result || search.result.days<variantCeiling-EPS) {
-          const clocks=beamSchedule(variant,dailyRate,horizon,{width:models.length<=3?32:16,startClocks:true,
+          const clocks=beamSchedule(variant,dailyRate,horizon,{width:models.length<=2?32:16,startClocks:true,
             evaluate:(time,state,trace)=>evaluate(time,state,trace,true),
-            maxStates:Math.max(1000,Math.floor((models.length<=3?12000:4000)/complexity))});
+            maxStates:Math.max(1000,Math.floor((models.length<=2?12000:2000)/complexity))});
           search={limited:search.limited||clocks.limited,visited:search.visited+clocks.visited,
             result:clocks.result&&(!search.result||better(clocks.result,search.result))?clocks.result:search.result};
         }
         if(!search.result || search.result.days<variantCeiling-EPS) {
           const clocks=searchSchedule(variant,dailyRate,horizon,{startClocks:true,maxMilliseconds:Infinity,
-            maxStates:Math.max(2000,Math.floor((models.length<=2?150000:20000)/complexity))});
+            maxStates:Math.max(2000,Math.floor((models.length<=2?150000:2000)/complexity))});
           search={limited:search.limited||clocks.limited,visited:search.visited+clocks.visited,
             result:clocks.result&&(!search.result||better(clocks.result,search.result))?clocks.result:search.result};
         }
