@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';import {readFile} from 'node:fs/promises';import vm from 'node:vm';
+import {summarizeUsage,isAccountLoading,isFresh,accountIdentity,historyBinding,fullResets} from '../../src/Headroom/wwwroot/usage-totals.js';
+import {forecastUsage} from '../../src/Headroom/wwwroot/usage-history.js';import {recommendUsage} from '../../src/Headroom/wwwroot/usage-priority.js';
+const received=Date.parse('2026-12-12T18:00:01Z'),snapshot=received-500;
+const account={id:'a',email:'audit@example.test',workspace:'Personal',workspaceId:'a',historyIdentity:'a',plan:'prolite',signedIn:true,error:null,busy:false,updatedAt:new Date(received-60000).toISOString(),usage:{ordinaryUsageAllowed:true,resetCount:0,resets:[],quotas:[{bucketId:'codex',window:'Weekly',windowMinutes:10080,windowState:'anchored',plan:'prolite',remaining:17,resetsAt:snapshot/1000+3*86400}]}};
+const h={accountId:'a',identity:'a',intervals:[{start:received/1000-7*3600,end:received/1000,plan:'prolite',consumedPercent:84}],tokens:{days:[]},points:[]};
+let source=(await readFile('src/Headroom/wwwroot/app.js','utf8')).replace(/^import .*;\r?\n/gm,'');source+='\nglobalThis.audit={config,setClient:value=>forecastClient=value};';
+class TestDate extends Date{static now(){return received;}}
+const sandbox={config:null,createApp:c=>(sandbox.config=c,{mount(){}}),location:{hash:''},sessionStorage:{getItem:()=>''},document:{documentElement:{dataset:{theme:'ember'}}},themes:[],resolveTheme:()=>({id:'ember'}),summarizeUsage,isAccountLoading,isFresh,fullResets,accountIdentity,historyBinding,recommendUsage,Date:TestDate,console};
+vm.createContext(sandbox);vm.runInContext(source,sandbox);const app=sandbox.config.data();
+Object.assign(app,{accounts:[account],loaded:true,now:snapshot,historyWanted:'same-snapshot'});
+for(const [key,fn]of Object.entries(sandbox.config.methods))app[key]=fn.bind(app);
+for(const [key,fn]of Object.entries(sandbox.config.computed))Object.defineProperty(app,key,{get:()=>fn.call(app)});
+app.api=async()=>({accounts:[h]});let payloadTime;
+sandbox.audit.setClient({cancel(){},async run(payload){payloadTime=payload.now;const result=forecastUsage(payload.accounts,payload.histories,payload.now);return {overview:result,detail:result,now:payload.now};}});
+await app.loadHistory();await app.requestForecasts();const result=app.overviewForecast;
+app.now=received;await app.requestForecasts();
+console.log(JSON.stringify({snapshot,received,payloadTime,historyAt:app.historyAt,measuredRate:2.88,actualRate:result.rate,actualHours:result.hours,actualDays:result.days,afterTickRate:app.overviewForecast.rate,early:result.early}));
+assert.ok(Math.abs(result.rate-2.88)<1e-8,'a later valid history response must not be compared against an older account-poll clock and discarded as future history');
+assert.equal(result.early,false);
+console.log('PASS asynchronous history response preserves seven hours of measured pace');
