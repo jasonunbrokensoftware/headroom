@@ -83,7 +83,7 @@ internal static class AccountIdentity
         (config.Plan is "free" or "go" or "plus" or "pro" or "prolite" or "promax" ? "Personal" :
         config.WorkspaceId is string id ? "Workspace " + id[..Math.Min(8, id.Length)] : "Workspace unavailable");
     public static string Name(AccountConfig config) => config.Email is string email
-        ? email + " · " + Workspace(config) : "Sign-in pending";
+        ? email + " · " + Workspace(config) : config.WorkspaceId is not null ? "Email unavailable · " + Workspace(config) : "Sign-in pending";
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
 
