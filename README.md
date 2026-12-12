@@ -68,7 +68,7 @@ Before building a release, run the independent logic gate with a modern Node.js 
 node tests/logic-gate.mjs --full
 ```
 
-The [1.2.10 audit resolution](docs/logic-audit-resolution-1.2.10.md) records compatible alias history, incomplete-plan deduplication, a shared forecast deadline, 760 independent scheduling comparisons, and remaining forecast assumptions. Forecast calculations run in a cancellable worker so the interface remains responsive. After publishing locally, run:
+The [1.2.11 audit resolution](docs/logic-audit-resolution-1.2.11.md) closes the four 1.2.10 findings and records response-time consistency, per-value history provenance, chart chronology, forecast bounds, and the permanent regression gates. Forecast calculations run in a cancellable worker so the interface remains responsive. After publishing locally, run:
 
 ```powershell
 node tests/ui.mjs

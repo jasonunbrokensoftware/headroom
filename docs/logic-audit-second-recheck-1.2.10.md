@@ -1,5 +1,7 @@
 # Second fresh audit of Headroom 1.2.10
 
+These historical findings are resolved in [1.2.11](logic-audit-resolution-1.2.11.md). The evidence below describes the audited 1.2.10 baseline.
+
 Reviewed December 12, 2026. Production baseline: `ea2033151a1449b3936967273abc797fdb72b88b` (`v1.2.10`). This pass began at audit commit `4b17839` on `audit/recheck-1.2.10`; the production source is unchanged from the release. No installed app, user data, main-branch source or release was modified.
 
 **Verdict: one additional low-severity presentation-logic defect.** The new comparisons found no additional allowance-arithmetic, eligibility or scheduling failure. The three findings in the [preceding audit](logic-audit-recheck-1.2.10.md) remain open; this pass does not count them as new discoveries. There are four open findings across these two audits.

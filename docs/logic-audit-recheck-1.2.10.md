@@ -1,5 +1,7 @@
 # Fresh audit of Headroom 1.2.10
 
+These historical findings are resolved in [1.2.11](logic-audit-resolution-1.2.11.md). The evidence below describes the audited 1.2.10 baseline.
+
 Reviewed December 12, 2026. Baseline: released `v1.2.10`, commit `ea2033151a1449b3936967273abc797fdb72b88b`. Local audit branch: `audit/recheck-1.2.10`. Production source, installed applications and user data were not modified. All new fixtures are synthetic.
 
 **Verdict: three remaining defects reproduced.** One can change the displayed forecast and Use next. Two affect historical charts after compatible account histories are merged. The complete existing Windows logic gate passes; it does not cover these new combinations. Fresh scheduling reference comparisons and independent allowance/pace arithmetic pass on Windows and Linux.
