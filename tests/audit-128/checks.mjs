@@ -26,7 +26,7 @@ check('C3 fully anchored full allowance still has a confirmed date',()=>{
 });
 check('C4 mixed clocks select the confirmed automatic refill',()=>{
  const a=account();Object.assign(a.usage.quotas[0],{remaining:100,windowState:'pending',resetsAt:sec+7*day});
- const b=account('b');b.email='second@example.test';b.workspaceId='second';assert.equal(summarizeUsage([a,b],now).nextReset,sec+3*day);
+ const b=account('b');b.email='second@example.test';b.workspaceId='second';b.usage.accountId='second';assert.equal(summarizeUsage([a,b],now).nextReset,sec+3*day);
 });
 check('C5 lower and upper reset-eligibility boundaries stay distinct',()=>{
  for(const remaining of [79.99,80,80.01]){const a=account();a.usage.resetCount=1;a.usage.resets=[{id:'r',resetType:'codexRateLimits',expiryKnown:true,expiresAt:sec+day}];a.usage.quotas[0].remaining=remaining;assert.equal(prepareUsage([a],now).entries[0].redeemable,remaining<80);}
@@ -38,7 +38,7 @@ check('C7 precision boundary readings fail closed',()=>{
  for(const age of [-5001,90001]){const a=account();a.updatedAt=new Date(now-age).toISOString();assert.equal(prepareUsage([a],now).entries.length,0);}
 });
 check('C8 common-time consumption uses only actual overlap',()=>{
- const a=account(),b=account('b');b.historyIdentity='history-b';b.email='b@example.test';b.workspaceId='b';
+ const a=account(),b=account('b');b.historyIdentity='history-b';b.email='b@example.test';b.workspaceId='b';b.usage.accountId='b';
  const h=[{accountId:'a',identity:'history-a',intervals:[{start:sec-day,end:sec,consumedPercent:25,plan:'prolite'}]},{accountId:'b',identity:'history-b',intervals:[{start:sec-day/2,end:sec,consumedPercent:25,plan:'prolite'}]}];
  const p=commonPace([a,b],h,now);assert.equal(p.hours,12);assert.equal(p.rate,.75);
 });

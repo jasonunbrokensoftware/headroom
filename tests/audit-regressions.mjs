@@ -21,7 +21,7 @@ const future=structuredClone(histories);future[0].intervals=[interval(18,30,100)
 console.log('PASS pooled pace uses actual overlapping intervals, preserves older coverage, and rejects overlapping/future input');
 
 const pending=account('pending',100);pending.usage.quotas[0].windowState='pending';
-let model=prepareUsage([pending],now).entries[0].model;assert.equal(model.pendingWindow,true);assert.equal(model.next,Infinity);assert.equal(model.uncertainWindow,false);
+let model=prepareUsage([pending],now).entries[0].model;assert.equal(model.pendingWindow,true);assert.equal(model.next,Infinity);assert.equal(model.uncertainWindow,true); // Rounded telemetry makes inferred pending clocks conditional.
 pending.usage.quotas[0].windowState='unknown';assert.equal(prepareUsage([pending],now).entries[0].model.uncertainWindow,true);
 pending.usage.quotas[0].windowState='anchored';assert.equal(prepareUsage([pending],now).entries[0].model.pendingWindow,false);
 const restricted=account('restricted');restricted.usage.quotas[0].spendControlReached=true;assert.equal(recommendUsage([restricted],now).next,null);

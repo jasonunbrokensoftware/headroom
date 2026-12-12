@@ -124,7 +124,9 @@ export function summarizeUsage(accounts, now) {
     result.reporting++;
     result.valuedResets += eligible;
     result.unvaluedResets += inventory.unknown;
-    if (finite(quota.resetsAt)) result.nextReset = Math.min(result.nextReset ?? Infinity, quota.resetsAt);
+    // Full unused/uncertain periods have estimates, not scheduled renewals.
+    if (finite(quota.resetsAt) && !(quota.remaining===100 && quota.windowState!=='anchored'))
+      result.nextReset = Math.min(result.nextReset ?? Infinity, quota.resetsAt);
   }
   if (result.weekly !== null && result.banked !== null) result.potential = result.weekly + result.banked;
   result.partial = result.excluded > 0 || result.unvaluedResets > 0 || result.resetReporting < selected.length;

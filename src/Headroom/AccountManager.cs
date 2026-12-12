@@ -139,7 +139,7 @@ internal sealed class AccountManager : IAsyncDisposable
                     try
                     {
                         history.Record(e.Config, usage, observedAt);
-                        usage = history.WithWindowState(e.Config, usage);
+                        usage = history.WithWindowState(e.Config, usage, observedAt);
                         if (history.NeedsTokens(e.Config, DateTimeOffset.UtcNow))
                             history.ImportTokens(e.Config, await rpc.CallAsync("account/usage/read"), DateTimeOffset.UtcNow);
                     }

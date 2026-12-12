@@ -197,7 +197,7 @@ internal sealed class UsageHistory(string directory)
                 Intervals(entry.Observations, until - 30 * 86400, until));
         }
     }
-    public Usage WithWindowState(AccountConfig account, Usage usage)
+    public Usage WithWindowState(AccountConfig account, Usage usage, DateTimeOffset? observedAt = null)
     {
         lock (sync)
         {
@@ -206,11 +206,18 @@ internal sealed class UsageHistory(string directory)
             string state = "anchored";
             if (week.Remaining == 100)
             {
-                var recent = Get(Identity(account)).Observations.TakeLast(6).ToArray();
-                var last = recent.LastOrDefault();
-                bool moving = last is not null && recent.Any(p => last.At - p.At <= 600 && p.At < last.At &&
-                    Weekly(p.Usage) is { Remaining: 100, ResetsAt: long previous } && previous > p.At &&
-                    week.ResetsAt is long current && current > last.At && previous != current);
+                var observations = Get(Identity(account)).Observations;
+                long now = observedAt?.ToUnixTimeSeconds() ?? observations.LastOrDefault()?.At ?? 0;
+                // Newest evidence wins. A fixed newer date can follow a small
+                // first request whose consumption still rounds to zero percent.
+                // A date jump alone is not evidence of a sliding unused period.
+                var previous = observations.LastOrDefault(p => p.At < now && now - p.At <= 600);
+                var priorWeek = Weekly(previous?.Usage);
+                bool moving = previous is not null && priorWeek is { Remaining: 100, ResetsAt: long priorReset } &&
+                    week.ResetsAt is long current && priorReset > previous.At && current > now && current > priorReset &&
+                    Math.Abs((current - priorReset) - (now - previous.At)) <= 5 &&
+                    (priorWeek.Plan ?? previous.Plan) == (week.Plan ?? account.Plan) &&
+                    previous.Usage.ResetCount == usage.ResetCount;
                 state = moving ? "pending" : "unknown";
             }
             return usage with { Quotas = usage.Quotas.Select(q => q == week ? q with { WindowState = state } : q).ToList() };

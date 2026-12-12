@@ -42,7 +42,8 @@ export function prepareUsage(accounts, nowMs) {
       next:week.remaining===100 && week.windowState!=='anchored'?Infinity:finite(week.resetsAt)?(week.resetsAt-now)/DAY:Infinity, availableAt,
       pendingWindow:week.remaining===100 && week.windowState!=='anchored',
       unknownWeeklyClock:!finite(week.resetsAt),
-      uncertainWindow:!finite(week.resetsAt) || (week.remaining===100 && week.windowState!=='pending' && week.windowState!=='anchored'),
+      // A moving date is evidence, not proof: integer telemetry can hide first use.
+      uncertainWindow:!finite(week.resetsAt) || (week.remaining===100 && week.windowState!=='anchored'),
       resetClearsBlock:short.filter(q=>q.remaining<=0).every(covered), resetAllowed:covered(week),
       shortEligibleUntil:Math.max(0,...short.filter(q=>covered(q)&&q.remaining<80).map(q=>finite(q.resetsAt)?(q.resetsAt-now)/DAY:EPS)),
       useDeadline:Math.min(Infinity,...short.filter(q=>q.remaining>0 && finite(q.resetsAt)).map(q=>(q.resetsAt-now)/DAY)),

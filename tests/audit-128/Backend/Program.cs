@@ -79,6 +79,22 @@ internal static class Audit128 {
    CodexRpc.Workspace=config.WorkspaceId;CodexRpc.Email=config.Email;await using var m=new AccountManager(directory);await m.RefreshAsync(config.Id);
    Must(m.History().Accounts.Single().Identity==UsageHistory.Identity(anonymous),"first known email discarded anonymous confirmed history");
   });
+  await Check("W2 stale evidence, abrupt jumps, and changed inventory do not certify a pending clock",()=>{
+   foreach(string scenario in new[]{"gap","jump","inventory","plan"}){
+    var h=new UsageHistory(Path.Combine(root,"clock-"+scenario));var t=now.AddHours(-1);long reset=t.AddDays(7).ToUnixTimeSeconds();
+    Usage Reading(long date,int count=0)=>new([new Quota("codex","Weekly",100,date,null,"codex",10080)],count,[],OrdinaryUsageAllowed:true);
+    h.Record(config,Reading(reset),t);int elapsed=scenario=="gap"?1200:60;
+    var current=Reading(reset+(scenario=="jump"?3600:elapsed),scenario=="inventory"?1:0);
+    var currentConfig=scenario=="plan"?config with {Plan="pro"}:config;
+    h.Record(currentConfig,current,t.AddSeconds(elapsed));Must(h.WithWindowState(currentConfig,current,t.AddSeconds(elapsed)).Quotas.Single().WindowState=="unknown",scenario+" incorrectly certified a pending window");
+   }return Task.CompletedTask;
+  });
+  await Check("W3 sub-minute refresh uses its own observation time and cannot revive older movement",()=>{
+   var h=new UsageHistory(Path.Combine(root,"fast-clock"));var t=now.AddHours(-1);
+   Usage Reading(int offset)=>new([new Quota("codex","Weekly",100,t.AddDays(7).AddSeconds(offset).ToUnixTimeSeconds(),null,"codex",10080)],0,[],OrdinaryUsageAllowed:true);
+   h.Record(config,Reading(0),t);h.Record(config,Reading(60),t.AddSeconds(60));
+   Must(h.WithWindowState(config,Reading(60),t.AddSeconds(90)).Quotas.Single().WindowState=="unknown","a newer fixed reading reused older movement");return Task.CompletedTask;
+  });
   Console.WriteLine($"Fresh C# audit: {passed} passed; {failed} failed. Synthetic files only: {root}");return failed==0?0:1;
  }
 }

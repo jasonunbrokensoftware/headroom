@@ -46,7 +46,7 @@ export function recommendUsage(accounts,nowMs,dailyRate=null,forecast=null) {
     }
     if(plan?.first?.id===account.id && action==='use' && plan.first.startClock) {
       row.startClock=true;row.nextWeekly=null;
-      row.summary='Do a small task to start its weekly clock, then refresh before switching accounts.';
+      row.summary='Do a small task to start its weekly clock if needed, then refresh before switching accounts.';
       row.reason='The selected forecast starts this clock with a brief piece of work before reconsidering other balances. It models up to one minute at your estimated pace; actual request usage varies.';
     }
     row.instruction=row.reason;
