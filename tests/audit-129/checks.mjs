@@ -19,6 +19,15 @@ check('H2 newest duplicate selection must not change retained pace as refresh or
  const {accounts,histories}=aliasHistoryFixture();const one=forecastUsage(accounts,histories,now);accounts[0].updatedAt=new Date(now+2000).toISOString();const two=forecastUsage(accounts,histories,now);
  assert.equal(one.rate,two.rate,'same resource and same balance alternate between '+one.rate+' and '+two.rate);
 });
+check('R1 duplicate refresh order cannot redirect Use next away from the established strategy',()=>{
+ const {accounts,histories}=aliasHistoryFixture(),b=account('other');b.email='second@example.test';b.workspaceId=b.usage.accountId='other';b.historyIdentity='other';
+ b.usage.quotas[0].remaining=20;b.usage.quotas[0].resetsAt=sec+6*DAY;b.usage.resetCount=1;b.usage.resets=[{id:'other-reset',resetType:'codexRateLimits',expiryKnown:true,expiresAt:sec+DAY/4}];
+ const h=[...histories,{accountId:b.id,identity:'other',intervals:[{start:sec-7*3600,end:sec,plan:'prolite',consumedPercent:7/24*10}]}];
+ const before=forecastUsage([accounts[0],b],h,now),after=forecastUsage([...accounts,b],h,now);
+ const a=recommendUsage([accounts[0],b],now,before.rate,before),c=recommendUsage([...accounts,b],now,after.rate,after);
+ assert.equal(a.next.id,'other','control should prepare the account whose reset expires in six hours');
+ assert.equal(c.next.id,'other','duplicate changes the first account from the expiring-reset account to '+c.next.id);
+});
 check('C1 plan-weighted amounts and inventory are exact across all supported plan combinations',()=>{
  const plans={plus:.1,prolite:1,pro:2,promax:5};let comparisons=0;
  for(const [plan,capacity] of Object.entries(plans))for(const remaining of [0,1,50,79,80,99,100])for(const count of [0,1,3]) {
