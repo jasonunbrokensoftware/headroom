@@ -25,7 +25,7 @@ try {
   const page=await visit(backend);try{await page.locator('.runway-value').waitFor();const actual=await page.evaluate(()=>window.auditResult.overview);console.log(JSON.stringify({aliasRate:actual.rate,aliasDays:actual.days,label:await page.locator('.runway-panel .tag').innerText()}));assert.ok(baseline&&Math.abs(actual.rate-baseline.rate)<1e-6,'newer alias replaced established pace');assert.equal((await page.locator('.runway-panel .tag').innerText()).trim(),'Measured pace');}finally{await page.close();}
  });
  await check('I2 unknown-plan alias cannot suppress an otherwise valid confirmed forecast',async()=>{
-  const a=account(),b=account('alias');b.plan='unknown';b.usage.quotas[0].plan=null;
+  const a=account(),b=account('alias');b.plan='unknown';b.usage.quotas[0].plan=null;b.updatedAt=new Date(fixtureNow-1000).toISOString();
   const histories=[a,b].map(a=>({accountId:a.id,intervals:[{start:fixtureNow/1000-86400,end:fixtureNow/1000,plan:'prolite',consumedPercent:25}],points:[],tokens:{days:[]}}));
   const page=await visit({accounts:[a,b],histories,now:fixtureNow});try{const actual=await page.evaluate(()=>window.auditResult.overview);console.log(JSON.stringify({status:actual.status,message:actual.message}));assert.ok(['covered','shortage'].includes(actual.status),'duplicate with unknown plan invalidated the confirmed account forecast');}finally{await page.close();}
  });

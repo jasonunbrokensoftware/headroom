@@ -8,7 +8,7 @@ let passed=0,failed=0;
 function check(name,test){try{test();passed++;console.log('PASS '+name);}catch(error){failed++;console.log('FAIL '+name+': '+error.message);}}
 check('I1 unknown-plan alias cannot duplicate a confirmed personal reset inventory',()=>{
  const a=account(),b=account('alias');for(const p of [a,b]){p.usage.resetCount=1;p.usage.resets=[{id:'r',resetType:'codexRateLimits',expiryKnown:true,expiresAt:sec+DAY}];}
- b.plan='unknown';b.usage.quotas[0].plan=null;
+ b.plan='unknown';b.usage.quotas[0].plan=null;b.updatedAt=new Date(now-1000).toISOString();
  const totals=summarizeUsage([a,b],now);assert.equal(totals.resetCount,1,'one reset is counted '+totals.resetCount+' times');
 });
 check('H1 a newer duplicate must not detach the same confirmed account from learned pace',()=>{
