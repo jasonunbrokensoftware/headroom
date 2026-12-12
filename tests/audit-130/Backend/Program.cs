@@ -39,6 +39,12 @@ internal static class Audit130 {
   // A literal independent interval ledger; adjacent boundaries and gaps count once.
   var combined=UsageHistory.CombineIntervals([[new(10,20,"prolite",10),new(30,40,"prolite",10)],[new(15,35,"pro",40)]]);
   Check("interval sweep preserves priority, exact boundaries and gap coverage",combined.SequenceEqual(new List<ObservedInterval>{new(10,20,"prolite",10),new(20,30,"pro",20),new(30,40,"prolite",10)}));
+  var masked=UsageHistory.CombineIntervals([[new(10,40,"unknown",30)],[new(15,25,"prolite",10)]]);
+  Check("known plan intervals outrank overlapping unknown entitlement",masked.Where(i=>i.Plan=="prolite").Sum(i=>i.End-i.Start)==10);
+  var incomplete=a with {Id="long-unknown",Email="unknown@example.test",Plan="unknown",PersonalWorkspace=true};
+  for(int i=0;i<=660;i++)store.Record(incomplete,new([new("codex","Weekly",90-i*.05,end+86400,null,"codex",10080,"secondary","unknown")],0,[],OrdinaryUsageAllowed:true),now.AddMinutes(-660+i));
+  var mixed=store.Read(store.Bind(incomplete,[bound],now),now);
+  Check("long unknown-plan source cannot erase known-plan pace",mixed.ObservedDays.Where(d=>d.Plan=="prolite").Sum(d=>d.CoveredSeconds)==36000&&Near(mixed.ObservedDays.Where(d=>d.Plan=="prolite").Sum(d=>d.ConsumedPercent),60));
   string bad=Path.Combine(root,"bad");Directory.CreateDirectory(Path.Combine(bad,"history"));string binding=Path.Combine(bad,"history","bindings.json");File.WriteAllText(binding,"{\"invalid\":{\"key\":\"../wrong\",\"sources\":[]}}");
   bool rejected=false;try{new UsageHistory(bad).Bind(a,[],now);}catch(InvalidDataException){rejected=true;}
   Check("invalid binding paths fail closed and are retained",rejected&&File.ReadAllText(binding).Contains("../wrong"));

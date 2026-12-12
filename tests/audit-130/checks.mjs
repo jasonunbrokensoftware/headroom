@@ -28,14 +28,14 @@ const elsewhere=structuredClone(a);elsewhere.id='elsewhere';elsewhere.workspaceI
 
 // Independent integer-second oracle: pick the longest source at each instant.
 // It does not use either production sweep or a scheduler's output as its truth.
-for(let test=0;test<120;test++){
+for(let test=0;test<240;test++){
  const profiles=Array.from({length:3},(_,i)=>({...account('alias-'+i),historyIdentity:'source-'+i}));
- const histories=profiles.map((p,i)=>{const intervals=[];let t=sec-500;for(let j=0;j<12;j++){t+=rand(12);const length=1+rand(20);intervals.push({start:t,end:t+length,plan:i===1?'pro':'prolite',consumedPercent:(1+rand(5))*length/100});t+=length;}return {accountId:p.id,identity:p.historyIdentity,intervals};});
- const ranked=histories.slice().sort((a,b)=>b.intervals.reduce((n,r)=>n+r.end-r.start,0)-a.intervals.reduce((n,r)=>n+r.end-r.start,0)||a.identity.localeCompare(b.identity));
+ const histories=profiles.map((p,i)=>{const intervals=[];let t=sec-500;for(let j=0;j<12;j++){t+=rand(12);const length=1+rand(20);intervals.push({start:t,end:t+length,plan:test>=120&&rand(3)===0?'unknown':i===1?'pro':'prolite',consumedPercent:(1+rand(5))*length/100});t+=length;}return {accountId:p.id,identity:p.historyIdentity,intervals};});
+ const ranked=histories.slice().sort((a,b)=>b.intervals.reduce((n,r)=>n+(r.plan==='unknown'?0:r.end-r.start),0)-a.intervals.reduce((n,r)=>n+(r.plan==='unknown'?0:r.end-r.start),0)||a.identity.localeCompare(b.identity));
  let seconds=0,consumed=0;
- for(let t=sec-500;t<sec;t++){let row;for(const h of ranked){row=h.intervals.find(r=>r.start<=t&&r.end>t);if(row)break;}if(row){seconds++;consumed+=row.consumedPercent/(row.end-row.start)*(row.plan==='pro'?2:1);}}
+ for(let t=sec-500;t<sec;t++){const present=ranked.map(h=>h.intervals.find(r=>r.start<=t&&r.end>t)).filter(Boolean);const row=present.find(r=>r.plan!=='unknown')||present[0];if(row){seconds++;consumed+=row.consumedPercent/(row.end-row.start)*(row.plan==='unknown'?0:row.plan==='pro'?2:1);}}
  const merged=reconcileHistories(test%2?profiles.slice().reverse():profiles,histories,now)[0].intervals;
- close(merged.reduce((n,r)=>n+r.end-r.start,0),seconds);close(merged.reduce((n,r)=>n+r.consumedPercent*(r.plan==='pro'?2:1),0),consumed);
+ close(merged.reduce((n,r)=>n+r.end-r.start,0),seconds);close(merged.reduce((n,r)=>n+r.consumedPercent*(r.plan==='unknown'?0:r.plan==='pro'?2:1),0),consumed);
  for(let i=1;i<merged.length;i++)assert.ok(merged[i].start>=merged[i-1].end,'overlap counted twice');
 }
 
@@ -56,4 +56,4 @@ const f=aliasHistoryFixture(), forecast=forecastUsage(f.accounts,f.histories,now
 const choice=recommendUsage(f.accounts,now,forecast.rate,forecast);assert.equal(choice.next.id,forecast.first.id);assert.equal(choice.next.action,forecast.first.action);
 verifySchedule(prepareUsage(f.accounts,now).entries.map(e=>e.model),forecast.rate,forecast);
 assert.equal(summarizeUsage(f.accounts,now).accounts,1);
-console.log('PASS fresh 1.2.10 audit: 32 alias permutations, 120 independent overlap calculations, 64 deadline-tested schedules, isolation, cache and recommendation checks');
+console.log('PASS fresh 1.2.10 audit: 32 alias permutations, 240 independent overlap calculations, 64 deadline-tested schedules, isolation, cache and recommendation checks');

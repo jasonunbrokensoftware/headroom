@@ -36,7 +36,8 @@ export function reconcileHistories(accounts,histories,now) {
       for(let i=0;i<events.length;) {
         const at=events[i].at;
         if(at>last && active.size) {
-          const row=active.get(Math.min(...active.keys())),used=row.consumedPercent*(at-last)/(row.end-row.start),prior=intervals.at(-1);
+          const ordered=[...active].sort((a,b)=>a[0]-b[0]);
+          const row=(ordered.find(([,row])=>weight(row.plan))||ordered[0])[1],used=row.consumedPercent*(at-last)/(row.end-row.start),prior=intervals.at(-1);
           if(prior&&prior.end===last&&prior.plan===row.plan&&Math.abs(prior.consumedPercent/(prior.end-prior.start)-used/(at-last))<1e-12){prior.end=at;prior.consumedPercent+=used;}
           else intervals.push({start:last,end:at,plan:row.plan,consumedPercent:used});
         }

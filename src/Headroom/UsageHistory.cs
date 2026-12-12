@@ -65,7 +65,7 @@ internal sealed class UsageHistory(string directory)
             var sources = peers.Select(Identity).Concat(binding?.Sources ?? []).ToHashSet(StringComparer.Ordinal);
             foreach (var previous in map.Values.Where(b => sources.Contains(b.Key)).ToList()) sources.UnionWith(previous.Sources);
             long until = now.ToUnixTimeSeconds();
-            string key = binding?.Key ?? sources.OrderByDescending(k => Intervals(Get(k).Observations, until - 30 * 86400, until).Sum(i => i.End - i.Start))
+            string key = binding?.Key ?? sources.OrderByDescending(k => Intervals(Get(k).Observations, until - 30 * 86400, until).Where(i => HasPacePlan(i.Plan)).Sum(i => i.End - i.Start))
                 .ThenByDescending(k => Get(k).Observations.Count).ThenBy(k => k, StringComparer.Ordinal).First();
             sources.Add(key);
             var updated = new HistoryBinding(key, sources.Order(StringComparer.Ordinal).ToList());
@@ -83,6 +83,7 @@ internal sealed class UsageHistory(string directory)
     }
     // A sweep selects one compatible source for each instant, preserving gaps
     // and proportional consumption without double-counting overlapping aliases.
+    private static bool HasPacePlan(string? plan) => plan is "plus" or "prolite" or "pro" or "promax";
     internal static List<ObservedInterval> CombineIntervals(IReadOnlyList<List<ObservedInterval>> sources)
     {
         var events = sources.SelectMany((rows, rank) => rows.SelectMany(row => new[] {
@@ -95,7 +96,7 @@ internal sealed class UsageHistory(string directory)
             long at = events[i].At;
             if (at > previous && active.Count > 0)
             {
-                var row = active.First().Value;
+                var row = active.Values.FirstOrDefault(r => HasPacePlan(r.Plan)) ?? active.First().Value;
                 double used = row.ConsumedPercent * (at - previous) / (row.End - row.Start);
                 var item = new ObservedInterval(previous, at, row.Plan, used);
                 if (result.LastOrDefault() is { } last && last.End == previous && last.Plan == row.Plan &&
@@ -256,7 +257,7 @@ internal sealed class UsageHistory(string directory)
             long until = now.ToUnixTimeSeconds();
             var keys = Bindings().Values.Where(b => b.Key == key).SelectMany(b => b.Sources).Append(key).Distinct();
             var sources = keys.Select(k => (Key: k, Entry: Get(k), Intervals: Intervals(Get(k).Observations, until - 30 * 86400, until)))
-                .OrderByDescending(s => s.Intervals.Sum(i => i.End - i.Start)).ThenBy(s => s.Key, StringComparer.Ordinal).ToList();
+                .OrderByDescending(s => s.Intervals.Where(i => HasPacePlan(i.Plan)).Sum(i => i.End - i.Start)).ThenBy(s => s.Key, StringComparer.Ordinal).ToList();
             var intervals = CombineIntervals(sources.Select(s => s.Intervals).ToList());
             var points = sources.SelectMany(s => s.Entry.Observations.Where(p => p.At >= until - 90 * 86400 && p.At <= until)
                 .GroupBy(p => p.At / 900).Select(g => g.Last())).DistinctBy(p => p.At / 900).OrderBy(p => p.At)
