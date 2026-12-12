@@ -68,7 +68,7 @@ Before building a release, run the independent logic gate with a modern Node.js 
 node tests/logic-gate.mjs --full
 ```
 
-The [1.2.6 audit resolution](docs/logic-audit-resolution-1.2.6.md) records all nine fresh-audit corrections, independently replayed schedules, and remaining forecast assumptions. Forecast calculations run in a cancellable worker so the interface remains responsive. After publishing locally, run:
+The [1.2.7 audit resolution](docs/logic-audit-resolution-1.2.7.md) records the six re-audit corrections, broader scheduling search, 480 independent comparisons, and remaining forecast assumptions. Forecast calculations run in a cancellable worker so the interface remains responsive. After publishing locally, run:
 
 ```powershell
 node tests/ui.mjs

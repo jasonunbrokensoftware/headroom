@@ -2,6 +2,8 @@
 
 Date: December 11, 2026. Production baseline: `92e47942e5b37265f16e1d53454e71bd57b4e117` (`v1.2.6`). Local branch: `audit/recheck-1.2.6`.
 
+Resolution: [Headroom 1.2.7](logic-audit-resolution-1.2.7.md) corrects the reproduced findings and records the repeat audit. The original findings below are preserved.
+
 ## Verdict
 
 **Not clean.** The existing full release gate passes, but fresh tests expose **six distinct defects**, plus a separate, material limitation in the bounded strategy search. Passing the earlier checks did not establish general correctness.
