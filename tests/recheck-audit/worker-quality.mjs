@@ -6,7 +6,7 @@ import path from 'node:path';
 import {scenario} from './scenario.mjs';
 const {chromium}=await import(pathToFileURL(path.join(process.env.HEADROOM_PLAYWRIGHT_PATH,'index.mjs')).href);
 const witnesses=JSON.parse(await readFile(new URL('./witnesses.json',import.meta.url),'utf8'));
-witnesses.push({case:'clock-start',input:[{c:4,b:4,n:null,e:[]},{c:8,b:1.22,n:4,e:[]}],rate:.499,referenceDays:13.012024048});
+witnesses.push({case:'clock-start',input:[{c:4,b:4,n:null,e:[]},{c:8,b:2.44,n:4,e:[]}],rate:.499,referenceDays:13.012024048});
 const root=path.resolve('src/Headroom/wwwroot');let fixture;
 const server=createServer(async(req,res)=>{
   if(req.url==='/api/accounts'||req.url==='/api/history') {
