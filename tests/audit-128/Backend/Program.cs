@@ -95,6 +95,16 @@ internal static class Audit128 {
    h.Record(config,Reading(0),t);h.Record(config,Reading(60),t.AddSeconds(60));
    Must(h.WithWindowState(config,Reading(60),t.AddSeconds(90)).Quotas.Single().WindowState=="unknown","a newer fixed reading reused older movement");return Task.CompletedTask;
   });
+  await Check("I8 consecutive optional metadata omissions retain identity scope without inventing a plan",()=>{
+   var first=AccountIdentity.Resolve(config,new(config.Id,null,null,config.WorkspaceId,null),config.WorkspaceId,null);
+   Must(first.Plan is null&&first.PersonalWorkspace==true,"scope and entitlement were conflated");
+   var second=AccountIdentity.Resolve(first,new(config.Id,null,null,config.WorkspaceId,"prolite"),config.WorkspaceId,null);
+   Must(second.Email==config.Email&&UsageHistory.Identity(second)==UsageHistory.Identity(config),"a missing plan followed by a missing email detached history");
+   var shared=config with {Plan="business",PersonalWorkspace=false};
+   var uncertain=AccountIdentity.Resolve(shared,new(config.Id,shared.Email,null,shared.WorkspaceId,null),shared.WorkspaceId,null);
+   var anonymous=AccountIdentity.Resolve(uncertain,new(config.Id,null,null,shared.WorkspaceId,null),shared.WorkspaceId,null);
+   Must(anonymous.Email is null&&anonymous.HistoryKey is null&&anonymous.PersonalWorkspace==false,"shared member identity was inferred across missing metadata");return Task.CompletedTask;
+  });
   Console.WriteLine($"Fresh C# audit: {passed} passed; {failed} failed. Synthetic files only: {root}");return failed==0?0:1;
  }
 }

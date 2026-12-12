@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace Headroom;
 
-public record AccountConfig(string Id, string? Email = null, string? WorkspaceName = null, string? WorkspaceId = null, string? Plan = null, string? HistoryKey = null);
+public record AccountConfig(string Id, string? Email = null, string? WorkspaceName = null, string? WorkspaceId = null, string? Plan = null, string? HistoryKey = null, bool? PersonalWorkspace = null);
 public record LoginInput(bool DeviceCode = false);
 public record Message(string Text);
 public record InstanceInfo(string Url);
@@ -44,7 +44,12 @@ internal static class AccountIdentity
             Clean(result.Field("workspaceRouting").Field("chatgptAccountId").Text()), Clean(account.Field("planType").Text()));
     }
 
-    internal static bool Personal(AccountConfig config) => config.Plan is "free" or "go" or "plus" or "pro" or "prolite" or "promax";
+    private static bool? PersonalPlan(string? plan) => plan switch
+    {
+        "free" or "go" or "plus" or "pro" or "prolite" or "promax" => true,
+        "team" or "business" or "enterprise" or "ent26" or "edu" => false,
+        _ => null
+    };
 
     // Only a matching confirmed account ID authorizes carrying optional metadata
     // and its history binding forward. An explicit new workspace starts separately.
@@ -59,15 +64,18 @@ internal static class AccountIdentity
             throw new InvalidDataException("Account identity is unavailable. Refresh to confirm the workspace before using its balance.");
         bool sameEmail = previous.Email is not null && current.Email is not null &&
             string.Equals(previous.Email, current.Email, StringComparison.OrdinalIgnoreCase);
-        bool sameOwner = confirmed is not null && confirmed == previousId &&
-            (sameEmail || Personal(previous) && (Personal(current) || current.Plan is null));
+        bool sameWorkspace = confirmed is not null && confirmed == previousId;
+        bool? priorScope = PersonalPlan(previous.Plan) ?? previous.PersonalWorkspace;
+        bool? currentScope = PersonalPlan(current.Plan) ?? (sameWorkspace ? priorScope : null);
+        bool sameOwner = sameWorkspace && (sameEmail || priorScope == true && currentScope == true);
         return current with
         {
             WorkspaceId = confirmed,
             Email = current.Email ?? (sameOwner ? previous.Email : null),
             WorkspaceName = current.WorkspaceName ?? (sameOwner ? previous.WorkspaceName : null),
             // Missing plan metadata is not proof of a current entitlement.
-            HistoryKey = sameOwner ? UsageHistory.Identity(previous) : null
+            HistoryKey = sameOwner ? UsageHistory.Identity(previous) : null,
+            PersonalWorkspace = currentScope
         };
     }
 
