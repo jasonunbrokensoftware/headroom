@@ -4,7 +4,7 @@ Headroom is a portable desktop dashboard for monitoring usage, reset times, and 
 
 Windows x64 and Linux x64 builds share the same backend and Vue interface. Linux builds are validated on Fedora 45 and Ubuntu 24.04 in WSL 2, with isolated X11 and Wayland desktop tests. Other Linux distributions have not yet been validated.
 
-Download the Windows EXE or Linux Flatpak from [GitHub Releases](https://github.com/jasonunbrokensoftware/headroom/releases/latest). Version 1.2.9 includes both platforms. See the [Flatpak guide](docs/flatpak.md) for installation, Codex requirements, and importing portable data.
+Download the Windows EXE or Linux Flatpak from [GitHub Releases](https://github.com/jasonunbrokensoftware/headroom/releases/latest). Version 1.2.10 includes both platforms. See the [Flatpak guide](docs/flatpak.md) for installation, Codex requirements, and importing portable data.
 
 ## Features
 
@@ -68,7 +68,7 @@ Before building a release, run the independent logic gate with a modern Node.js 
 node tests/logic-gate.mjs --full
 ```
 
-The [1.2.9 audit resolution](docs/logic-audit-resolution-1.2.9.md) records stable account identities, history continuity, conditional weekly-clock estimates, 664 independent scheduling comparisons, and remaining forecast assumptions. Forecast calculations run in a cancellable worker so the interface remains responsive. After publishing locally, run:
+The [1.2.10 audit resolution](docs/logic-audit-resolution-1.2.10.md) records compatible alias history, incomplete-plan deduplication, a shared forecast deadline, 760 independent scheduling comparisons, and remaining forecast assumptions. Forecast calculations run in a cancellable worker so the interface remains responsive. After publishing locally, run:
 
 ```powershell
 node tests/ui.mjs
