@@ -1,4 +1,4 @@
-// Fresh assertions against the unmodified 1.2.8 release. Failures are audit findings.
+// Permanent regressions retained from the fresh audit of 1.2.8.
 import assert from 'node:assert/strict';
 import {summarizeUsage,uniqueAccounts,fullResets} from '../../src/Headroom/wwwroot/usage-totals.js';
 import {prepareUsage,planUsage} from '../../src/Headroom/wwwroot/usage-strategy.js';

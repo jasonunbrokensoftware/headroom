@@ -10,7 +10,7 @@ function accounts(){const a={id:'a',email:'audit@example.test',name:'Audit accou
  if(mode==='duplicate'){a.usage.quotas[0].remaining=50;a.usage.quotas[0].windowState='anchored';return [a,{...structuredClone(a),id:'copy',email:null}];}return [a];}
 const server=createServer(async(req,res)=>{
  if(req.url==='/api/accounts'){res.setHeader('content-type','application/json');res.end(JSON.stringify({accounts:accounts(),login:null}));return;}
- if(req.url==='/api/history'){res.setHeader('content-type','application/json');res.end(JSON.stringify({accounts:accounts().map(a=>({accountId:a.id,identity:'stable',intervals:[],observedDays:[],points:[],tokens:{days:[]}}))}));return;}
+ if(req.url==='/api/history'){res.setHeader('content-type','application/json');res.end(JSON.stringify({accounts:accounts().map(a=>({accountId:a.id,identity:'stable',intervals:mode==='measured'?[{start:sec-86400,end:sec,plan:'prolite',consumedPercent:25}]:[],observedDays:[],points:[],tokens:{days:[]}}))}));return;}
  try{const file=path.resolve(root,req.url==='/'?'index.html':req.url.slice(1));if(!file.startsWith(root+path.sep))throw Error('Path');res.setHeader('content-type',({'.js':'text/javascript','.html':'text/html','.css':'text/css','.svg':'image/svg+xml'})[path.extname(file)]||'text/plain');res.end(await readFile(file));}catch{res.writeHead(404);res.end();}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
@@ -20,5 +20,6 @@ try{
  await check('D1 actual Vue overview must not label an unstarted estimate Next reset',async page=>{mode='pending';await page.goto(origin);await page.locator('.card').waitFor();assert.match(await page.locator('.reset-time').innerText(),/Estimated refill/);assert.doesNotMatch(await page.locator('.overview-meta').innerText(),/Next reset/);});
  await check('I1 actual Vue total cannot double one identified workspace when email is missing',async page=>{mode='duplicate';await page.goto(origin);await page.locator('.capacity-total .metric-value').waitFor();assert.equal((await page.locator('.capacity-total .metric-value').innerText()).trim(),'0.5');});
  await check('C1 full pending account stays usable without claiming an anchored card countdown',async page=>{mode='pending';await page.goto(origin);await page.locator('.priority-email').waitFor();assert.match(await page.locator('.priority-email').innerText(),/audit@example.test/);assert.match(await page.locator('.reset-time').innerText(),/Estimated refill/);});
+ await check('C2 actual Vue labels inferred full-clock runway as conditional',async page=>{mode='measured';await page.goto(origin);await page.locator('.runway-value').waitFor();assert.equal((await page.locator('.runway-panel .tag').innerText()).trim(),'Conditional estimate');});
 }finally{await browser.close();await new Promise(r=>server.close(r));}
 console.log(JSON.stringify({passed,failed}));process.exitCode=failed?1:0;
