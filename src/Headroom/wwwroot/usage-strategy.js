@@ -88,7 +88,7 @@ function actions(accounts,time,rate,policy) {
   });
 }
 
-function rollout(input,rate,horizon,policy,first=null,trace=false) {
+function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=false) {
   const accounts=clone(input), points=[], steps=[];
   let time=0,redemptions=0,waste=0,firstAction=null;
   const record=()=>{if(trace) points.push({day:time,value:accounts.reduce((s,a)=>s+a.balance+a.capacity*a.resets.length,0)});};
@@ -104,6 +104,10 @@ function rollout(input,rate,horizon,policy,first=null,trace=false) {
       }
     }
     const choices=actions(accounts,time,rate,policy);
+    // A short real piece of work can start a full allowance's clock before
+    // returning to balances with earlier deadlines. This is an additional
+    // candidate policy, never a rule overriding the original schedules.
+    if(startClocks) choices.sort((a,b)=>Number(b.action==='use'&&b.a.pendingWindow)-Number(a.action==='use'&&a.a.pendingWindow));
     const chosen=iteration===0 && first ? choices.find(c=>c.id===first.id && c.action===first.action) : choices[0];
     if(!chosen) {
       const recovery=Math.min(Infinity,...accounts.flatMap(a=>[a.next,a.balance>EPS?a.availableAt:Infinity]).filter(t=>t>time+EPS));
@@ -125,7 +129,9 @@ function rollout(input,rate,horizon,policy,first=null,trace=false) {
     if(chosen.action==='redeem') {
       spending=actions(accounts,time,rate,'preserve').find(c=>c.action==='use')?.a || a;
     }
+    const startingClock=startClocks && spending.pendingWindow;
     if(spending.pendingWindow) {spending.next=time+7;spending.pendingWindow=false;}
+    if(startingClock && action.action==='use')action.startClock=true;
     const events=accounts.flatMap(b=>[b.next,b.availableAt,b.useDeadline??Infinity,...(policy==='none'?[]:b.resets)]);
     if(policy==='expiry'||policy==='rescue'||policy==='last-chance') for(const b of accounts) if(b!==spending) events.push(expiryScore(b,time,rate));
     // Reconsider before expiration even while another account still has balance.
@@ -138,7 +144,7 @@ function rollout(input,rate,horizon,policy,first=null,trace=false) {
         events.push(time+(spending.balance-.8*spending.capacity)/rate+1/1440);
     }
     const next=Math.min(horizon,...events.filter(t=>t>time+EPS));
-    const duration=Math.min(spending.balance/rate,next-time);
+    const duration=Math.min(spending.balance/rate,next-time,startingClock?1/1440:Infinity);
     if(!(duration>EPS)) return {days:null,recovery:null,redemptions,waste,first:firstAction,points,steps};
     if(trace) steps.push({...action,spendingId:spending.id,until:time+duration,nextRefill:a.next});
     record();spending.balance=Math.max(0,spending.balance-duration*rate);time+=duration;record();
@@ -203,13 +209,13 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true) {
       const all=actions(variant,0,dailyRate,policy);
       const limit=Math.max(1,Math.min(16,Math.floor(128/Math.max(1,models.length))));
       const starts=[null,...all.slice(1,limit).map(c=>({id:c.id,action:c.action}))];
-      for(const first of starts) {
-        const result=rollout(variant,dailyRate,horizon,policy,first);
-        if(better(result,best?.result)) best={variant,policy,first,result};
+      for(const startClocks of [false,true]) for(const first of starts) {
+        const result=rollout(variant,dailyRate,horizon,policy,first,false,startClocks);
+        if(better(result,best?.result)) best={variant,policy,first,result,startClocks};
       }
     }
   }
-  let result={...rollout(best.variant,dailyRate,horizon,best.policy,best.first,true),strategy:best.policy,
+  let result={...rollout(best.variant,dailyRate,horizon,best.policy,best.first,true,best.startClocks),strategy:best.policy,
     limitedSearch:inventory.limited,ignoredResets:models.reduce((s,a)=>s+a.resets.length,0)-best.variant.reduce((s,a)=>s+a.resets.length,0)};
   const ceiling=runwayUpperBound(models,dailyRate,horizon);
   if(models.length>1 && result.days<ceiling-EPS) {
@@ -223,17 +229,17 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true) {
       if(!search) {
         const creditCount=variant.reduce((sum,a)=>sum+a.resets.length,0);
         const complexity=2**Math.max(0,creditCount-3);
-        const evaluate=(time,state,trace)=>{
+        const evaluate=(time,state,trace,allowClockStarts=false)=>{
           const remaining=variant.map((a,i)=>({...a,balance:state.b[i],next:state.next[i]-time,
             availableAt:Math.max(0,state.available[i]-time),shortEligibleUntil:Math.max(0,state.eligible[i]-time),
             useDeadline:(a.useDeadline??Infinity)-time,pendingWindow:state.pending[i],
             resets:a.resets.slice(state.index[i]).map(t=>t-time)}));
-          let continuation=null,policy=null;
-          for(const candidate of creditCount?['preserve','expiry','rescue']:['none']) {
-            const projected=rollout(remaining,dailyRate,horizon-time,candidate);
-            if(better(projected,continuation)){continuation=projected;policy=candidate;}
+          let continuation=null,policy=null,clock=false;
+          for(const startClocks of allowClockStarts?[false,true]:[false]) for(const candidate of creditCount?['preserve','expiry','rescue']:['none']) {
+            const projected=rollout(remaining,dailyRate,horizon-time,candidate,null,false,startClocks);
+            if(better(projected,continuation)){continuation=projected;policy=candidate;clock=startClocks;}
           }
-          return trace?rollout(remaining,dailyRate,horizon-time,policy,null,true):continuation;
+          return trace?rollout(remaining,dailyRate,horizon-time,policy,null,true,clock):continuation;
         };
         const breadth=beamSchedule(variant,dailyRate,horizon,{width:models.length<=3?32:16,evaluate,
           maxStates:Math.max(2000,Math.floor((models.length<=3?60000:12000)/complexity))});
@@ -247,6 +253,13 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true) {
             if(search.result?.days>=variantCeiling-EPS)break;
           }
         }
+        if(!search.result || search.result.days<variantCeiling-EPS) {
+          const clocks=beamSchedule(variant,dailyRate,horizon,{width:models.length<=3?32:16,startClocks:true,
+            evaluate:(time,state,trace)=>evaluate(time,state,trace,true),
+            maxStates:Math.max(1000,Math.floor((models.length<=3?12000:4000)/complexity))});
+          search={limited:search.limited||clocks.limited,visited:search.visited+clocks.visited,
+            result:clocks.result&&(!search.result||better(clocks.result,search.result))?clocks.result:search.result};
+        }
         if(searchCache.size>=128)searchCache.delete(searchCache.keys().next().value);
         searchCache.set(searchKey,search);
       }
@@ -257,6 +270,10 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true) {
     }
     result.limitedSearch ||= limited;result.searchLimited=limited;result.searchStates=visited;result.searchGridHours=6;
   }
+  // Keep the assumption visible rather than presenting a one-minute modeled
+  // work interval as an exact request cost or promising a free activation.
+  if(result.steps.some(step=>step.startClock))result.clockStartMinutes=1;
+  if(result.first && result.steps[0]?.startClock)result.first={...result.first,startClock:true};
   if(planCache.size>=16)planCache.delete(planCache.keys().next().value);
   planCache.set(key,result);return structuredClone(result);
 }

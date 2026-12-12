@@ -44,6 +44,11 @@ export function recommendUsage(accounts,nowMs,dailyRate=null,forecast=null) {
       row.reason=scheduled.length?'The forecast starts here and later redeems a reset, accounting for the automatic refill that redemption replaces.':
         'The forecast starts here. It does not need a banked reset on this account in the selected schedule.';
     }
+    if(plan?.first?.id===account.id && action==='use' && plan.first.startClock) {
+      row.startClock=true;row.nextWeekly=null;
+      row.summary='Do a small task to start its weekly clock, then refresh before switching accounts.';
+      row.reason='The selected forecast starts this clock with a brief piece of work before reconsidering other balances. It models up to one minute at your estimated pace; actual request usage varies.';
+    }
     row.instruction=row.reason;
     if(action==='redeem' && week?.remaining<100 && nextWeekly!==null)
       row.caution='Redeeming replaces the current weekly refill schedule. Refresh afterward for the date confirmed by Codex. Waiting is another option if you can pause work.';

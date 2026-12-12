@@ -2,7 +2,7 @@
 // refill/credit timelines alive at each six-hour checkpoint so one deep subtree
 // cannot consume the entire budget before useful early redemptions are explored.
 const EPS=1e-8, QUANTUM=.25;
-export function beamSchedule(input,rate,horizon,{width=128,maxStates=100000,evaluate=null}={}) {
+export function beamSchedule(input,rate,horizon,{width=128,maxStates=100000,evaluate=null,startClocks=false}={}) {
   const n=input.length, capacities=input.map(a=>a.capacity), credits=input.map(a=>a.resets);
   const copy=s=>({b:[...s.b],next:[...s.next],index:[...s.index],available:[...s.available],eligible:[...s.eligible],pending:[...s.pending]});
   const initial={b:input.map(a=>a.balance),next:input.map(a=>a.next),index:input.map(()=>0),available:input.map(a=>a.availableAt),eligible:input.map(a=>a.shortEligibleUntil||0),pending:input.map(a=>!!a.pendingWindow)};
@@ -32,9 +32,9 @@ export function beamSchedule(input,rate,horizon,{width=128,maxStates=100000,eval
       let choices=0;
       for(let i=0;i<n;i++) {
         if(s.b[i]>EPS&&s.available[i]<=p.t+EPS) {
-          const c=copy(s);
+          const c=copy(s),startingClock=startClocks&&c.pending[i];
           if(c.pending[i]){c.next[i]=p.t+7;c.pending[i]=false;}
-          let end=Math.min(checkpoint,p.t+c.b[i]/rate);
+          let end=Math.min(checkpoint,p.t+c.b[i]/rate,startingClock?p.t+1/1440:Infinity);
           for(let j=0;j<n;j++)for(const event of [c.next[j],c.available[j],c.eligible[j],input[j].useDeadline??Infinity,credits[j][c.index[j]]??Infinity])if(event>p.t+EPS)end=Math.min(end,event);
           // Give strict below-80% eligibility an actual decision point before
           // an expiry; the one-second offset avoids pretending exactly 80% qualifies.
@@ -42,7 +42,7 @@ export function beamSchedule(input,rate,horizon,{width=128,maxStates=100000,eval
             end=Math.min(end,p.t+(c.b[i]-.8*capacities[i])/rate+1/86400);
           if(end>p.t+EPS) {
             const before=amount(c);c.b[i]=Math.max(0,c.b[i]-(end-p.t)*rate);
-            const step={id:input[i].id,spendingId:input[i].id,action:'use',day:p.t,until:end,nextRefill:c.next[i]};
+            const step={id:input[i].id,spendingId:input[i].id,action:'use',day:p.t,until:end,nextRefill:c.next[i],...(startingClock?{startClock:true}:{})};
             stack.push({...p,t:end,s:c,head:{step,before,after:amount(c),previous:p.head}});choices++;
           }
         }
