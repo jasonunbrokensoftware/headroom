@@ -63,14 +63,14 @@ internal static class Audit128 {
   });
   await Check("I5 confirmed identities never borrow missing metadata across workspace changes",()=>{
    var previous=config with {HistoryKey=UsageHistory.Identity(config)};
-   var changed=AccountIdentity.Resolve(previous,new(config.Id,null,null,"new-workspace","prolite"),"new-workspace",null);
+   var changed=AccountIdentity.Resolve(previous,new(config.Id,null,null,"new-workspace","prolite"),"new-workspace");
    Must(changed.Email is null&&changed.HistoryKey is null&&UsageHistory.Identity(changed)!=UsageHistory.Identity(previous),"new workspace inherited old email/history");
-   var shared=previous with {Plan="business"};var member=AccountIdentity.Resolve(shared,new(config.Id,null,null,shared.WorkspaceId,"business"),shared.WorkspaceId,null);
+   var shared=previous with {Plan="business"};var member=AccountIdentity.Resolve(shared,new(config.Id,null,null,shared.WorkspaceId,"business"),shared.WorkspaceId);
    Must(member.Email is null&&member.HistoryKey is null,"missing business member identity was guessed");
-   var noPlan=AccountIdentity.Resolve(previous,new(config.Id,null,null,previous.WorkspaceId,null),previous.WorkspaceId,null);Must(noPlan.Plan is null,"old plan was invented as a current entitlement");return Task.CompletedTask;
+   var noPlan=AccountIdentity.Resolve(previous,new(config.Id,null,null,previous.WorkspaceId),previous.WorkspaceId);Must(noPlan.Plan is null,"old plan was invented as a current entitlement");return Task.CompletedTask;
   });
   await Check("I6 total routing uncertainty fails closed without overwriting saved identity",()=>{
-   bool rejected=false;try{AccountIdentity.Resolve(config,new(config.Id,config.Email,null,null,"prolite"),null,null);}catch(InvalidDataException){rejected=true;}Must(rejected,"unconfirmed current routing reused an old balance binding");return Task.CompletedTask;
+   bool rejected=false;try{AccountIdentity.Resolve(config,new(config.Id,config.Email,null,null,"prolite"),null);}catch(InvalidDataException){rejected=true;}Must(rejected,"unconfirmed current routing reused an old balance binding");return Task.CompletedTask;
   });
   await Check("I7 first email arrival preserves an existing confirmed anonymous history",async()=>{
    var anonymous=config with {Email=null};var directory=Path.Combine(root,"first-email");Directory.CreateDirectory(directory);
@@ -96,14 +96,21 @@ internal static class Audit128 {
    Must(h.WithWindowState(config,Reading(60),t.AddSeconds(90)).Quotas.Single().WindowState=="unknown","a newer fixed reading reused older movement");return Task.CompletedTask;
   });
   await Check("I8 consecutive optional metadata omissions retain identity scope without inventing a plan",()=>{
-   var first=AccountIdentity.Resolve(config,new(config.Id,null,null,config.WorkspaceId,null),config.WorkspaceId,null);
+   var first=AccountIdentity.Resolve(config,new(config.Id,null,null,config.WorkspaceId),config.WorkspaceId);
    Must(first.Plan is null&&first.PersonalWorkspace==true,"scope and entitlement were conflated");
-   var second=AccountIdentity.Resolve(first,new(config.Id,null,null,config.WorkspaceId,"prolite"),config.WorkspaceId,null);
+   var second=AccountIdentity.Resolve(first,new(config.Id,null,null,config.WorkspaceId,"prolite"),config.WorkspaceId);
    Must(second.Email==config.Email&&UsageHistory.Identity(second)==UsageHistory.Identity(config),"a missing plan followed by a missing email detached history");
    var shared=config with {Plan="business",PersonalWorkspace=false};
-   var uncertain=AccountIdentity.Resolve(shared,new(config.Id,shared.Email,null,shared.WorkspaceId,null),shared.WorkspaceId,null);
-   var anonymous=AccountIdentity.Resolve(uncertain,new(config.Id,null,null,shared.WorkspaceId,null),shared.WorkspaceId,null);
+   var uncertain=AccountIdentity.Resolve(shared,new(config.Id,shared.Email,null,shared.WorkspaceId),shared.WorkspaceId);
+   var anonymous=AccountIdentity.Resolve(uncertain,new(config.Id,null,null,shared.WorkspaceId),shared.WorkspaceId);
    Must(anonymous.Email is null&&anonymous.HistoryKey is null&&anonymous.PersonalWorkspace==false,"shared member identity was inferred across missing metadata");return Task.CompletedTask;
+  });
+  await Check("I9 restored legacy routing reconnects the earlier confirmed history instead of binding a short orphan log",async()=>{
+   var directory=Seed("legacy-gap");var gap=config with {WorkspaceId=null};
+   File.WriteAllText(Path.Combine(directory,"accounts.json"),JsonSerializer.Serialize(new List<AccountConfig>{gap},AppJson.Default.ListAccountConfig));
+   var h=new UsageHistory(directory);h.Record(gap,new([new Quota("codex","Weekly",50,now.AddDays(3).ToUnixTimeSeconds(),null,"codex",10080)],0,[],AccountId:config.WorkspaceId),now.AddMinutes(-20));
+   CodexRpc.Workspace=config.WorkspaceId;CodexRpc.Email=config.Email;await using var m=new AccountManager(directory);await m.RefreshAsync(config.Id);
+   var read=m.History().Accounts.Single();Must(read.Identity==UsageHistory.Identity(config)&&read.Intervals!.Sum(i=>i.End-i.Start)>=7*3600,"short legacy gap replaced the earlier confirmed history");
   });
   Console.WriteLine($"Fresh C# audit: {passed} passed; {failed} failed. Synthetic files only: {root}");return failed==0?0:1;
  }

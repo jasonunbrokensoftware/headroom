@@ -53,13 +53,13 @@ internal static class AccountIdentity
 
     // Only a matching confirmed account ID authorizes carrying optional metadata
     // and its history binding forward. An explicit new workspace starts separately.
-    internal static AccountConfig Resolve(AccountConfig previous, AccountConfig current, string? usageAccountId, string? historyAccountId)
+    internal static AccountConfig Resolve(AccountConfig previous, AccountConfig current, string? usageAccountId)
     {
         string? reported = Clean(usageAccountId);
         if (current.WorkspaceId is string routed && reported is not null && routed != reported)
             throw new InvalidDataException("Usage was returned for a different workspace. Refresh or sign in again.");
         string? confirmed = current.WorkspaceId ?? reported;
-        string? previousId = previous.WorkspaceId ?? historyAccountId;
+        string? previousId = previous.WorkspaceId;
         if (previousId is not null && confirmed is null)
             throw new InvalidDataException("Account identity is unavailable. Refresh to confirm the workspace before using its balance.");
         bool sameEmail = previous.Email is not null && current.Email is not null &&

@@ -121,11 +121,7 @@ internal sealed class AccountManager : IAsyncDisposable
                 var observedAt = DateTimeOffset.UtcNow;
                 if (signedIn)
                 {
-                    string? historicalId = null;
-                    if (previous.WorkspaceId is null)
-                        try { historicalId = history.ConfirmedAccountId(previous); }
-                        catch { } // Unreadable history cannot invalidate an independently confirmed live identity.
-                    var resolved = AccountIdentity.Resolve(previous, identity, usage?.AccountId, historicalId);
+                    var resolved = AccountIdentity.Resolve(previous, identity, usage?.AccountId);
                     lock (sync)
                     {
                         if (e.Config != resolved) { e.Config = resolved; Save(); }
