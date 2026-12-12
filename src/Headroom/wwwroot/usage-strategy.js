@@ -2,6 +2,12 @@ import { beamSchedule } from './usage-beam.js';
 import { searchSchedule } from './usage-search.js';
 import { capacityPolicy, uniqueAccounts, isFresh, isAccountLoading, fullResets, identityUncertain } from './usage-totals.js';
 
+// One deadline covers the complete request, including every inventory variant.
+export function computationBudget(milliseconds,clock=()=>performance.now()) {
+  const at=end=>({expired:()=>clock()>=end,remaining:()=>Math.max(0,end-clock()),slice:ms=>at(Math.min(end,clock()+Math.max(0,ms)))});
+  return at(clock()+Math.max(0,milliseconds));
+}
+
 export const DAY = 86400, EPS = 1e-8;
 const finite = Number.isFinite;
 export const mainQuota = q => (q.bucketId || q.bucket || '').toLowerCase() === 'codex';
@@ -89,12 +95,13 @@ function actions(accounts,time,rate,policy) {
   });
 }
 
-function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=false) {
+function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=false,budget=null) {
   const accounts=clone(input), points=[], steps=[];
   let time=0,redemptions=0,waste=0,firstAction=null;
   const record=()=>{if(trace) points.push({day:time,value:accounts.reduce((s,a)=>s+a.balance+a.capacity*a.resets.length,0)});};
   record();
   for(let iteration=0;iteration<10000 && time<horizon-EPS;iteration++) {
+    if(budget?.expired()) return {days:null,recovery:null,redemptions,waste,first:firstAction,points,steps};
     for(const a of accounts) {
       a.resets=a.resets.filter(t=>t>time+EPS);
       if(a.next<=time+EPS) {
@@ -193,25 +200,28 @@ export function runwayUpperBound(models,rate,horizon=30) {
   return bound;
 }
 const planCache=new Map(), searchCache=new Map();
-export function planUsage(input,dailyRate,horizon=30,useResets=true) {
+export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null) {
   const models=input.map((a,i)=>({...a,id:a.id??String(i),next:a.pendingWindow?Infinity:a.next,
     resets:useResets?[...a.resets].filter(e=>e>0).sort((a,b)=>a-b):[]})).sort((a,b)=>a.id.localeCompare(b.id));
   if(!(dailyRate>0) || !finite(dailyRate)) return {days:null,recovery:null,points:[],steps:[],redemptions:0,first:null};
   const key=JSON.stringify([models,dailyRate,horizon],(_,v)=>v===Infinity?'Infinity':v);
-  if(planCache.has(key)) return structuredClone(planCache.get(key));
+  if(!budget && planCache.has(key)) return structuredClone(planCache.get(key));
   const inventory=inventories(models);
-  let best=null;
+  let best=budget?{variant:models,policy:'preserve',first:null,startClocks:false,result:rollout(models,dailyRate,horizon,'preserve')}:null;
+  let budgetLimited=false;const scores=new Map(),rolloutBudget=budget?.slice(Math.min(1000,budget.remaining()*.2));
   const better=(a,b)=> !b || (a.days??-1)>(b.days??-1)+EPS ||
     (Math.abs((a.days??-1)-(b.days??-1))<EPS && (a.redemptions<b.redemptions ||
       (a.redemptions===b.redemptions && a.waste<b.waste-EPS)));
-  for(const variant of inventory.variants) {
+  candidates: for(const variant of inventory.variants) {
     const policies=variant.some(a=>a.resets.length)?['preserve','expiry','deadline','rescue','last-chance']:['none'];
     for(const policy of policies) {
       const all=actions(variant,0,dailyRate,policy);
       const limit=Math.max(1,Math.min(16,Math.floor(128/Math.max(1,models.length))));
       const starts=[null,...all.slice(1,limit).map(c=>({id:c.id,action:c.action}))];
       for(const startClocks of [false,true]) for(const first of starts) {
-        const result=rollout(variant,dailyRate,horizon,policy,first,false,startClocks);
+        if(rolloutBudget?.expired()){budgetLimited=true;break candidates;}
+        const result=rollout(variant,dailyRate,horizon,policy,first,false,startClocks,rolloutBudget);
+        if(result.days!==null)scores.set(variant,Math.max(scores.get(variant)??-1,result.days));
         if(better(result,best?.result)) best={variant,policy,first,result,startClocks};
       }
     }
@@ -224,9 +234,11 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true) {
     // Each variant gets a deterministic budget based only on its own complexity.
     // Adding an optional credit therefore retains every earlier candidate,
     // including the improved future-decision candidates (not just rollouts).
-    for(const variant of inventory.variants) {
+    const variants=budget?inventory.variants.slice().sort((a,b)=>(scores.get(b)??-1)-(scores.get(a)??-1)||a.reduce((n,x)=>n+x.resets.length,0)-b.reduce((n,x)=>n+x.resets.length,0)):inventory.variants;
+    for(const variant of variants) {
+      if(budget?.expired()){budgetLimited=true;break;}
       const searchKey=JSON.stringify([variant,dailyRate,horizon],(_,v)=>v===Infinity?'Infinity':v);
-      let search=searchCache.get(searchKey);
+      let search=budget?null:searchCache.get(searchKey);
       if(!search) {
         const creditCount=variant.reduce((sum,a)=>sum+a.resets.length,0);
         const complexity=2**Math.max(0,creditCount-3);
@@ -237,38 +249,37 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true) {
             resets:a.resets.slice(state.index[i]).map(t=>t-time)}));
           let continuation=null,policy=null,clock=false;
           for(const startClocks of allowClockStarts?[false,true]:[false]) for(const candidate of creditCount?['preserve','expiry','rescue']:['none']) {
-            const projected=rollout(remaining,dailyRate,horizon-time,candidate,null,false,startClocks);
+            const projected=rollout(remaining,dailyRate,horizon-time,candidate,null,false,startClocks,budget);
             if(better(projected,continuation)){continuation=projected;policy=candidate;clock=startClocks;}
           }
-          return trace?rollout(remaining,dailyRate,horizon-time,policy,null,true,clock):continuation;
+          return trace?rollout(remaining,dailyRate,horizon-time,policy,null,true,clock,budget):continuation;
         };
-        const breadth=beamSchedule(variant,dailyRate,horizon,{width:models.length<=3?32:16,evaluate,
+        const breadth=beamSchedule(variant,dailyRate,horizon,{width:models.length<=3?32:16,evaluate,stop:budget?.expired,
           maxStates:Math.max(2000,Math.floor((models.length<=3?60000:12000)/complexity))});
         search=breadth;
         const variantCeiling=runwayUpperBound(variant,dailyRate,horizon);
         if(!breadth.result || breadth.result.days<variantCeiling-EPS) {
           for(const order of ['account','renewal']) {
-            const depth=searchSchedule(variant,dailyRate,horizon,{maxStates:Math.max(2000,Math.floor((order==='account'?(models.length<=2?150000:models.length===3?350000:12000):12000)/complexity)),maxMilliseconds:Infinity,order});
+            const depth=searchSchedule(variant,dailyRate,horizon,{maxStates:Math.max(2000,Math.floor((order==='account'?(models.length<=2?150000:models.length===3?350000:12000):12000)/complexity)),maxMilliseconds:Infinity,order,stop:budget?.expired});
             search={limited:search.limited||depth.limited,visited:search.visited+depth.visited,
               result:depth.result&&(!search.result||better(depth.result,search.result))?depth.result:search.result};
             if(search.result?.days>=variantCeiling-EPS)break;
           }
         }
         if(!search.result || search.result.days<variantCeiling-EPS) {
-          const clocks=beamSchedule(variant,dailyRate,horizon,{width:models.length<=2?32:16,startClocks:true,
+          const clocks=beamSchedule(variant,dailyRate,horizon,{width:models.length<=2?32:16,startClocks:true,stop:budget?.expired,
             evaluate:(time,state,trace)=>evaluate(time,state,trace,true),
             maxStates:Math.max(1000,Math.floor((models.length<=2?12000:2000)/complexity))});
           search={limited:search.limited||clocks.limited,visited:search.visited+clocks.visited,
             result:clocks.result&&(!search.result||better(clocks.result,search.result))?clocks.result:search.result};
         }
         if(!search.result || search.result.days<variantCeiling-EPS) {
-          const clocks=searchSchedule(variant,dailyRate,horizon,{startClocks:true,maxMilliseconds:Infinity,
+          const clocks=searchSchedule(variant,dailyRate,horizon,{startClocks:true,maxMilliseconds:Infinity,stop:budget?.expired,
             maxStates:Math.max(2000,Math.floor((models.length<=2?150000:2000)/complexity))});
           search={limited:search.limited||clocks.limited,visited:search.visited+clocks.visited,
             result:clocks.result&&(!search.result||better(clocks.result,search.result))?clocks.result:search.result};
         }
-        if(searchCache.size>=128)searchCache.delete(searchCache.keys().next().value);
-        searchCache.set(searchKey,search);
+        if(!budget){if(searchCache.size>=128)searchCache.delete(searchCache.keys().next().value);searchCache.set(searchKey,search);}
       }
       limited ||= search.limited;visited+=search.visited;
       if(search.result && better(search.result,result)) result={...search.result,limitedSearch:inventory.limited,
@@ -277,12 +288,13 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true) {
     }
     result.limitedSearch ||= limited;result.searchLimited=limited;result.searchStates=visited;result.searchGridHours=6;
   }
+  result.budgetLimited=!!budget && (budgetLimited || budget.expired());
+  result.limitedSearch ||= result.budgetLimited;
   // Keep the assumption visible rather than presenting a one-minute modeled
   // work interval as an exact request cost or promising a free activation.
   if(result.steps.some(step=>step.startClock))result.clockStartMinutes=1;
   if(result.first && result.steps[0]?.startClock)result.first={...result.first,startClock:true};
-  if(planCache.size>=16)planCache.delete(planCache.keys().next().value);
-  planCache.set(key,result);return structuredClone(result);
+  if(!budget){if(planCache.size>=16)planCache.delete(planCache.keys().next().value);planCache.set(key,result);}return structuredClone(result);
 }
 
 // Before a pace is known, retain usable balances and nearby free refills. Never

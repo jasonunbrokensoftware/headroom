@@ -3,7 +3,7 @@
 // Six-hour checkpoints allow intentional intermediate switches; exact depletion,
 // refill, restriction and expiry events split those intervals when necessary.
 const EPS=1e-8,finite=Number.isFinite,QUANTUM=.25;
-export function searchSchedule(input,rate,horizon,{maxStates=200000,maxMilliseconds=1200,order='account',startClocks=false}={}) {
+export function searchSchedule(input,rate,horizon,{maxStates=200000,maxMilliseconds=1200,order='account',startClocks=false,stop=null}={}) {
  const started=performance.now(), memo=new Map();let visited=0,limited=false;
  const capacities=input.map(a=>a.capacity),credits=input.map(a=>a.resets),n=input.length;
  const copy=s=>({b:[...s.b],next:[...s.next],index:[...s.index],available:[...s.available],eligible:[...s.eligible],pending:[...s.pending]});
@@ -14,7 +14,7 @@ export function searchSchedule(input,rate,horizon,{maxStates=200000,maxMilliseco
  const better=(a,b)=>a && (!b || a.days>b.days+EPS || Math.abs(a.days-b.days)<EPS&&(a.redemptions<b.redemptions||a.redemptions===b.redemptions&&a.waste<b.waste-EPS));
  function solve(t,raw){
   if(t>=horizon-EPS)return {days:horizon,recovery:null,redemptions:0,waste:0,tail:null};
-  if(visited>=maxStates || (visited%128===0 && performance.now()-started>=maxMilliseconds)){limited=true;return null;}
+  if(visited>=maxStates || (visited%64===0 && (stop?.() || performance.now()-started>=maxMilliseconds))){limited=true;return null;}
   const s=copy(raw);let refillWaste=0;
   for(let i=0;i<n;i++){
    while(s.index[i]<credits[i].length && credits[i][s.index[i]]<=t+EPS)s.index[i]++;

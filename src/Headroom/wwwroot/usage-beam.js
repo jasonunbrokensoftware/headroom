@@ -2,7 +2,7 @@
 // refill/credit timelines alive at each six-hour checkpoint so one deep subtree
 // cannot consume the entire budget before useful early redemptions are explored.
 const EPS=1e-8, QUANTUM=.25;
-export function beamSchedule(input,rate,horizon,{width=128,maxStates=100000,evaluate=null,startClocks=false}={}) {
+export function beamSchedule(input,rate,horizon,{width=128,maxStates=100000,evaluate=null,startClocks=false,stop=null}={}) {
   const n=input.length, capacities=input.map(a=>a.capacity), credits=input.map(a=>a.resets);
   const copy=s=>({b:[...s.b],next:[...s.next],index:[...s.index],available:[...s.available],eligible:[...s.eligible],pending:[...s.pending]});
   const initial={b:input.map(a=>a.balance),next:input.map(a=>a.next),index:input.map(()=>0),available:input.map(a=>a.availableAt),eligible:input.map(a=>a.shortEligibleUntil||0),pending:input.map(a=>!!a.pendingWindow)};
@@ -16,7 +16,7 @@ export function beamSchedule(input,rate,horizon,{width=128,maxStates=100000,eval
   for(let checkpoint=Math.min(QUANTUM,horizon);frontier.length;checkpoint=Math.min(horizon,checkpoint+QUANTUM)) {
     const stack=[...frontier],seen=new Map(),next=new Map();
     while(stack.length) {
-      if(visited++>=maxStates){limited=true;break;}
+      if(visited++>=maxStates || stop?.()){limited=true;break;}
       const old=stack.pop(),s=copy(old.s),p={...old,s};
       for(let i=0;i<n;i++) {
         while(s.index[i]<credits[i].length&&credits[i][s.index[i]]<=p.t+EPS)s.index[i]++;
@@ -71,13 +71,14 @@ export function beamSchedule(input,rate,horizon,{width=128,maxStates=100000,eval
     // the remaining beam with alternate balances on those timelines.
     const score=p=>amount(p.s)+p.s.next.reduce((sum,t,i)=>sum+capacities[i]*Math.max(0,7-(t-p.t))/7,0);
     for(const candidate of candidates) {
+      if(stop?.()){limited=true;break;}
       candidate.stock=score(candidate);
       const completion=evaluate?.(candidate.t,candidate.s,false);
       candidate.runway=completion?.days==null?candidate.t:candidate.t+completion.days;
       if(completion?.days!=null) {
         const ending={...candidate,t:candidate.runway,redemptions:candidate.redemptions+completion.redemptions,waste:candidate.waste+completion.waste};
         if(better(ending,best)) {
-          const trace=evaluate(candidate.t,candidate.s,true);let head=candidate.head;
+          const trace=evaluate(candidate.t,candidate.s,true);if(trace?.days==null){limited=true;continue;}let head=candidate.head;
           for(let j=0;j<trace.steps.length;j++) {
             const step={...trace.steps[j]};
             for(const key of ['day','until','nextRefill','displaced','resetExpiresAt'])if(Number.isFinite(step[key]))step[key]+=candidate.t;
@@ -87,6 +88,7 @@ export function beamSchedule(input,rate,horizon,{width=128,maxStates=100000,eval
         }
       }
     }
+    if(stop?.()){limited=true;break;}
     candidates.sort((a,b)=>b.runway-a.runway||b.stock-a.stock||a.redemptions-b.redemptions||a.waste-b.waste||key(a).localeCompare(key(b)));
     if(best?.t>=horizon-EPS)break;
     if(candidates.length>width) {

@@ -121,7 +121,7 @@ export function measurePace(account, history, now) {
 
 export { planUsage as simulateRunway } from './usage-strategy.js';
 
-export function forecastUsage(accounts, histories, now, multiplier = 1, useResets = true) {
+export function forecastUsage(accounts, histories, now, multiplier = 1, useResets = true, budget = null) {
   histories = reconcileHistories(accounts,histories,now);
   const prepared = prepareUsage(accounts,now), selected = prepared.selected, models = [], paces = [];
   let unknownResets = 0, shortWindows = false, exhausted = false;
@@ -153,8 +153,10 @@ export function forecastUsage(accounts, histories, now, multiplier = 1, useReset
     coverage:pooled?'common':selected.length>1?'mixed':'single',retained:pooled?.retained??paces.some(p=>p.retained),
     unknownWeeklyClock:models.some(m=>m.unknownWeeklyClock),uncertainWindow:models.some(m=>m.uncertainWindow),shortWindows,unknownResets,exhausted};
   if (!(rate>0)) return {...base,status:'quiet',message:'No consumption pace measured yet'};
-  const forecast = planUsage(models,rate,30,useResets);
-  const faster = planUsage(models,rate*1.5,30,useResets);
+  const forecast = planUsage(models,rate,30,useResets,budget?.slice(budget.remaining()*.75));
+  const faster = planUsage(models,rate*1.5,30,useResets,budget);
+  forecast.limitedSearch ||= faster.limitedSearch;
+  forecast.budgetLimited ||= faster.budgetLimited;
   return {...base,...forecast,fasterDays:faster.days,status:forecast.days===null?'unavailable':forecast.days>=30?'covered':'shortage',
     message:forecast.limitedSearch?'Limited strategy search at this pace':forecast.days>=30?'No weekly shortage projected within 30 days':'Estimated first interruption at this pace'};
 }
