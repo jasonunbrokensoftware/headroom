@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {caseWorkers} from './case-workers.mjs';
-import {planUsage} from '../src/Headroom/wwwroot/usage-strategy.js';
+import {planUsage,runwayUpperBound} from '../src/Headroom/wwwroot/usage-strategy.js';
 import {historySeries} from '../src/Headroom/wwwroot/usage-history.js';
 import {replay} from './fresh-audit/ledger.mjs';
 import {verifySchedule} from './audit-schedule-verifier.mjs';
@@ -16,6 +16,7 @@ for(let test=0;test<100;test++) {
   // Every comparison must complete; budget exhaustion fails this suite.
   const reference=oracle(input,28,2000000);replayGrid(input,reference);
   const models=input.map((m,i)=>({id:String(i),capacity:m.c/4,balance:m.b/4,next:m.n===null?Infinity:m.n/4,pendingWindow:m.n===null,availableAt:0,resets:m.e.map(t=>t/4)}));
+  assert.ok(runwayUpperBound(models,1,7)+1e-6>=reference.end/4,'supply bound excluded an independently feasible schedule');
   const actual=planUsage(models,1,7);
   replay(models,actual.steps,1,actual.days);verifySchedule(models,1,actual);
   assert.ok(actual.days+1e-6>=reference.end/4,JSON.stringify({test,input,actual:actual.days,reference:reference.end/4}));
@@ -44,3 +45,10 @@ const chart=historySeries([account],[{accountId:'a',tokens:{days:rows}}],now,365
 assert.deepEqual(chart[0].points.map(p=>p.value),[7,0]);
 assert.deepEqual(historySeries([account],[{accountId:'a',tokens:{days:'bad'}}],now,365,'tokens')[0].points,[]);
 console.log('PASS chart rejects malformed dates, nulls, duplicates and negative tokens while retaining zero');
+
+// The former budget skip is now resolved without dropping or shortening it.
+if(selected(61)) {
+ const input=[{c:8,b:3,n:8,e:[22]},{c:4,b:0,n:5,e:[30]},{c:4,b:4,n:null,e:[21]}];
+ const reference=oracle(input,56,2000000);assert.equal(reference.end,39);replayGrid(input,reference);
+ console.log('PASS former skipped case 61: exact grid optimum 9.75 days');
+}

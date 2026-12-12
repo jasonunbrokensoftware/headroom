@@ -27,7 +27,7 @@ for(let i=0;i<160;i++){
  if(!selected(i))continue;
  const models=input.map((a,j)=>({id:String(j),capacity:a.c/4,balance:a.b/4,next:a.n===null?Infinity:a.n/4,pendingWindow:a.n===null,availableAt:0,resetAllowed:true,resets:a.e.map(t=>t/4)}));
  const actual=planUsage(models,1,14);replay(models,actual.steps,1,actual.days);if(actual.limitedSearch)limited++;
- let reference;try{reference=oracle(input,56,2000000);}catch(error){if(error.message==='oracle budget'){skipped++;continue;}throw error;}
+ let reference;try{reference=oracle(input,56,2000000);}catch(error){if(error.message==='oracle budget'){skipped++;console.log(JSON.stringify({unresolvedCase:i,input}));continue;}throw error;}
  replayGrid(input,reference);completed++;
  if(actual.days+1e-6<reference.end/4)misses.push({i,input,days:actual.days,reference:reference.end/4,limitedSearch:actual.limitedSearch,referencePath:reference.path,productionSteps:actual.steps});
 }
