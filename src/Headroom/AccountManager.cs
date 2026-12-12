@@ -47,7 +47,7 @@ internal sealed class AccountManager : IAsyncDisposable
     public HistoryView History()
     {
         List<AccountConfig> all;
-        lock (sync) all = entries.Values.Where(e => e.Config.Email is not null).Select(e => e.Config).ToList();
+        lock (sync) all = entries.Values.Where(e => e.Config.Email is not null || e.Config.WorkspaceId is not null).Select(e => e.Config).ToList();
         return new(all.Select(account => history.Read(account, DateTimeOffset.UtcNow)).ToList());
     }
     internal AccountView Add(bool signingUp = false)
@@ -105,20 +105,35 @@ internal sealed class AccountManager : IAsyncDisposable
                 var result = await rpc.CallAsync("account/read", """{"refreshToken":false}""");
                 var identity = AccountIdentity.Parse(e.Config.Id, result);
                 bool signedIn = result.Field("account").Field("type").Text() == "chatgpt";
+                AccountConfig previous;
                 lock (sync)
                 {
-                    bool sameAccount = e.Config.Email == identity.Email && e.Config.WorkspaceId == identity.WorkspaceId &&
-                        e.Config.WorkspaceName == identity.WorkspaceName && e.Config.Plan == identity.Plan;
-                    if (signedIn && e.Config != identity) { e.Config = identity; Save(); }
-                    e.View = e.View with { Name = AccountIdentity.Name(e.Config), Email = e.Config.Email,
-                        Workspace = AccountIdentity.Workspace(e.Config), WorkspaceId = e.Config.WorkspaceId, Plan = e.Config.Plan, HistoryIdentity = UsageHistory.Identity(e.Config),
-                        SignedIn = signedIn, Usage = sameAccount && signedIn ? e.View.Usage : null,
-                        UpdatedAt = sameAccount && signedIn ? e.View.UpdatedAt : null };
+                    previous = e.Config;
+                    bool sameMetadata = previous.Email == identity.Email && previous.WorkspaceId == identity.WorkspaceId &&
+                        previous.WorkspaceName == identity.WorkspaceName && previous.Plan == identity.Plan;
+                    // Never publish a new identity/plan paired with an older balance.
+                    // Persist only after routing and the usage response agree.
+                    e.View = e.View with { SignedIn = signedIn,
+                        Usage = sameMetadata && signedIn ? e.View.Usage : null,
+                        UpdatedAt = sameMetadata && signedIn ? e.View.UpdatedAt : null };
                 }
                 var usage = signedIn ? UsageParser.Parse(await rpc.CallAsync("account/rateLimits/read")) : null;
                 var observedAt = DateTimeOffset.UtcNow;
-                if (usage?.AccountId is string reported && e.Config.WorkspaceId is string expected && reported != expected)
-                    throw new InvalidDataException("Usage was returned for a different workspace. Refresh or sign in again.");
+                if (signedIn)
+                {
+                    string? historicalId = null;
+                    if (previous.WorkspaceId is null)
+                        try { historicalId = history.ConfirmedAccountId(previous); }
+                        catch { } // Unreadable history cannot invalidate an independently confirmed live identity.
+                    var resolved = AccountIdentity.Resolve(previous, identity, usage?.AccountId, historicalId);
+                    lock (sync)
+                    {
+                        if (e.Config != resolved) { e.Config = resolved; Save(); }
+                        e.View = e.View with { Name = AccountIdentity.Name(resolved), Email = resolved.Email,
+                            Workspace = AccountIdentity.Workspace(resolved), WorkspaceId = resolved.WorkspaceId,
+                            Plan = resolved.Plan, HistoryIdentity = UsageHistory.Identity(resolved) };
+                    }
+                }
                 if (signedIn && usage is not null)
                 {
                     try

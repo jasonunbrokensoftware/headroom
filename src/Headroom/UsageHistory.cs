@@ -31,9 +31,19 @@ internal sealed class UsageHistory(string directory)
     private readonly object sync = new();
     private readonly Dictionary<string, Entry> entries = [];
     private string Folder => Path.Combine(directory, "history");
-    internal static string Identity(AccountConfig account) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+    internal static string Identity(AccountConfig account) => account.HistoryKey is { Length: 64 } key && key.All(char.IsAsciiHexDigit)
+        ? key.ToLowerInvariant() : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
         JsonSerializer.Serialize(new[] { account.Email?.ToLowerInvariant() ?? account.Id,
             account.WorkspaceId ?? AccountIdentity.Workspace(account) }, AppJson.Default.StringArray)))).ToLowerInvariant();
+    internal string? ConfirmedAccountId(AccountConfig account)
+    {
+        lock (sync)
+        {
+            var ids = Get(Identity(account)).Observations.Select(p => p.Usage.AccountId)
+                .Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal).Take(2).ToArray();
+            return ids.Length == 1 ? ids[0] : null;
+        }
+    }
     private string FileFor(string key, string extension) => Path.Combine(Folder, key + extension);
     private Entry Get(string key)
     {

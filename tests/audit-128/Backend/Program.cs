@@ -54,6 +54,31 @@ internal static class Audit128 {
    Must(history.WithWindowState(config,last!).Quotas.Single().WindowState=="pending","continuously moving estimate not recognized");
    Must(history.WithWindowState(config,last! with {Quotas=[last!.Quotas[0] with {Remaining=99}]}).Quotas.Single().WindowState=="anchored","non-full running clock lost");return Task.CompletedTask;
   });
+  await Check("I4 restored and changed email keep the confirmed history key across restart",async()=>{
+   var directory=Seed("email-restore");string key=UsageHistory.Identity(config);
+   CodexRpc.Workspace="stable-personal-id";CodexRpc.Email=null;
+   await using(var m=new AccountManager(directory)){await m.RefreshAsync(config.Id);CodexRpc.Email="renamed@example.test";await m.RefreshAsync(config.Id);Must(m.History().Accounts.Single().Identity==key,"email change detached a confirmed personal workspace");}
+   await using var restarted=new AccountManager(directory);await restarted.RefreshAsync(config.Id);
+   Must(restarted.History().Accounts.Single().Identity==key&&restarted.History().Accounts.Single().Intervals!.Sum(i=>i.End-i.Start)>=7*3600,"persistent history binding was lost on restart");
+  });
+  await Check("I5 confirmed identities never borrow missing metadata across workspace changes",()=>{
+   var previous=config with {HistoryKey=UsageHistory.Identity(config)};
+   var changed=AccountIdentity.Resolve(previous,new(config.Id,null,null,"new-workspace","prolite"),"new-workspace",null);
+   Must(changed.Email is null&&changed.HistoryKey is null&&UsageHistory.Identity(changed)!=UsageHistory.Identity(previous),"new workspace inherited old email/history");
+   var shared=previous with {Plan="business"};var member=AccountIdentity.Resolve(shared,new(config.Id,null,null,shared.WorkspaceId,"business"),shared.WorkspaceId,null);
+   Must(member.Email is null&&member.HistoryKey is null,"missing business member identity was guessed");
+   var noPlan=AccountIdentity.Resolve(previous,new(config.Id,null,null,previous.WorkspaceId,null),previous.WorkspaceId,null);Must(noPlan.Plan is null,"old plan was invented as a current entitlement");return Task.CompletedTask;
+  });
+  await Check("I6 total routing uncertainty fails closed without overwriting saved identity",()=>{
+   bool rejected=false;try{AccountIdentity.Resolve(config,new(config.Id,config.Email,null,null,"prolite"),null,null);}catch(InvalidDataException){rejected=true;}Must(rejected,"unconfirmed current routing reused an old balance binding");return Task.CompletedTask;
+  });
+  await Check("I7 first email arrival preserves an existing confirmed anonymous history",async()=>{
+   var anonymous=config with {Email=null};var directory=Path.Combine(root,"first-email");Directory.CreateDirectory(directory);
+   File.WriteAllText(Path.Combine(directory,"accounts.json"),JsonSerializer.Serialize(new List<AccountConfig>{anonymous},AppJson.Default.ListAccountConfig));
+   var h=new UsageHistory(directory);h.Record(anonymous,new([new Quota("codex","Weekly",60,now.AddDays(3).ToUnixTimeSeconds(),null,"codex",10080)],0,[],AccountId:config.WorkspaceId),now.AddHours(-1));
+   CodexRpc.Workspace=config.WorkspaceId;CodexRpc.Email=config.Email;await using var m=new AccountManager(directory);await m.RefreshAsync(config.Id);
+   Must(m.History().Accounts.Single().Identity==UsageHistory.Identity(anonymous),"first known email discarded anonymous confirmed history");
+  });
   Console.WriteLine($"Fresh C# audit: {passed} passed; {failed} failed. Synthetic files only: {root}");return failed==0?0:1;
  }
 }

@@ -10,20 +10,26 @@ export const isFresh = (account, now) => !!(account.signedIn && account.usage &&
   Number.isFinite(Date.parse(account.updatedAt)) && now - Date.parse(account.updatedAt) >= -5000 && now - Date.parse(account.updatedAt) <= 90000);
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 const fraction = value => Math.max(0, Math.min(100, value)) / 100;
-// Personal workspaces have one identity per email. Only bridge a missing
-// routing ID when exactly one known personal workspace matches; never merge
-// two explicit IDs or similarly named business workspaces.
+// A confirmed personal workspace identifies the allowance even when email is
+// absent. Shared workspaces still need a member identity. Missing routing may
+// bridge by email only when exactly one known personal workspace matches.
 export const accountIdentity = (account, accounts = []) => {
   const email=account.email?.trim().toLowerCase();
-  if(!email) return JSON.stringify(['profile',account.id]);
-  if(account.workspaceId) return JSON.stringify([email,'workspace',account.workspaceId]);
   const personal=a=>a.workspace==='Personal' && ['free','go','plus','prolite','pro','promax'].includes(a.plan);
+  const routing=a=>a.workspaceId || a.usage?.accountId || null;
+  const conflicting=a=>a.workspaceId && a.usage?.accountId && a.workspaceId!==a.usage.accountId;
+  const unknown=()=>JSON.stringify(['unconfirmed',account.id]);
+  if(conflicting(account)) return unknown();
+  const workspace=routing(account);
+  if(personal(account) && workspace) return JSON.stringify(['personal-workspace',workspace]);
+  if(!email) return unknown();
+  if(workspace) return JSON.stringify([email,'workspace',workspace]);
   if(personal(account)) {
-    const known=[...new Set(accounts.filter(a=>a.email?.trim().toLowerCase()===email && personal(a) && a.workspaceId).map(a=>a.workspaceId))];
-    if(known.length===1) return JSON.stringify([email,'workspace',known[0]]);
+    const known=[...new Set(accounts.filter(a=>a.email?.trim().toLowerCase()===email && personal(a) && !conflicting(a) && routing(a)).map(routing))];
+    if(known.length===1) return JSON.stringify(['personal-workspace',known[0]]);
     if(!known.length) return JSON.stringify([email,'personal']);
   }
-  return JSON.stringify(['unconfirmed',account.id]);
+  return unknown();
 };
 export const historyBinding = account => JSON.stringify([account.id,account.email?.trim().toLowerCase()??null,account.workspaceId??null,account.workspaceId?null:account.workspace??null]);
 export const identityUncertain = (account,accounts) => accountIdentity(account,accounts).startsWith('["unconfirmed",');
