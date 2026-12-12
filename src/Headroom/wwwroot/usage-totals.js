@@ -19,14 +19,18 @@ export const accountIdentity = (account, accounts = []) => {
     const weeks=(a.usage?.quotas||[]).filter(q=>(q.bucketId||q.bucket||'').toLowerCase()==='codex' &&
       (q.windowMinutes===10080 || (!q.windowMinutes && q.window==='Weekly')));
     // Use the same authoritative quota plan as the capacity calculation.
-    return ['free','go','plus','prolite','pro','promax'].includes((weeks.length===1?weeks[0].plan:null)||a.plan);
+    const plan=(weeks.length===1?weeks[0].plan:null)||a.plan;
+    return !plan||plan==='unknown'?a.personalWorkspace??null:['free','go','plus','prolite','pro','promax'].includes(plan);
   };
   const routing=a=>a.workspaceId || a.usage?.accountId || null;
   const conflicting=a=>a.workspaceId && a.usage?.accountId && a.workspaceId!==a.usage.accountId;
   const unknown=()=>JSON.stringify(['unconfirmed',account.id]);
   if(conflicting(account)) return unknown();
   const workspace=routing(account);
-  if(personal(account) && workspace) return JSON.stringify(['personal-workspace',workspace]);
+  const scope=personal(account);
+  const sameMember=a=>!email || !a.email || a.email.trim().toLowerCase()===email;
+  const personalEvidence=scope===true || scope===null && accounts.some(a=>routing(a)===workspace && !conflicting(a) && personal(a)===true && sameMember(a));
+  if(personalEvidence && workspace) return JSON.stringify(['personal-workspace',workspace]);
   if(!email) return unknown();
   if(workspace) return JSON.stringify([email,'workspace',workspace]);
   if(personal(account) && account.workspace==='Personal') {

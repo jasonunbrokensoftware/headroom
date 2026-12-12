@@ -1,4 +1,4 @@
-import { capacityPolicy, uniqueAccounts } from './usage-totals.js';
+import { capacityPolicy, uniqueAccounts, accountIdentity } from './usage-totals.js';
 import { prepareUsage, planUsage } from './usage-strategy.js';
 
 const DAY = 86400, EARLY_WINDOW = 30 * 60;
@@ -10,6 +10,50 @@ const weekly = account => {
 };
 const matchingHistory = (account,histories) => histories.find(h=>h.accountId===account.id && (!account.historyIdentity || h.identity===account.historyIdentity));
 const dateKey = seconds => new Date(seconds * 1000).toISOString().slice(0, 10);
+
+// Balance freshness and history coverage are separate choices. Old releases
+// may have created multiple files for one confirmed resource. Use each instant
+// only once and never bridge missing coverage or another workspace/member.
+export function reconcileHistories(accounts,histories,now) {
+  const groups=new Map(),result=[];
+  for(const account of accounts){const key=accountIdentity(account,accounts);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(account);}
+  for(const aliases of groups.values()) {
+    const sources=[...new Map(aliases.map(a=>matchingHistory(a,histories)).filter(Boolean).map(h=>[h.identity||h.accountId,h])).values()];
+    if(!sources.length)continue;
+    const validRows=h=>{
+      if(!Array.isArray(h.intervals))return null;
+      let end=-Infinity;
+      for(const r of h.intervals){if(!r||!finite(r.start)||!finite(r.end)||r.end<=r.start||r.start<end||!finite(r.consumedPercent)||r.consumedPercent<0)return null;end=r.end;}
+      return h.intervals;
+    };
+    const coverage=h=>validRows(h)?.reduce((sum,r)=>sum+(r.end<=now/1000&&weight(r.plan)?Math.max(0,r.end-Math.max(r.start,now/1000-30*DAY)):0),0)??
+      (h.observedDays||[]).reduce((sum,d)=>sum+(finite(d.coveredSeconds)&&d.coveredSeconds>0&&d.coveredSeconds<=DAY?d.coveredSeconds:0),0);
+    sources.sort((a,b)=>coverage(b)-coverage(a)||(a.identity||a.accountId).localeCompare(b.identity||b.accountId));
+    let combined=sources[0];
+    if(sources.length>1 && Array.isArray(combined.intervals)) {
+      const events=sources.flatMap((h,rank)=>(validRows(h)||[]).flatMap(row=>[{at:row.start,rank,row,start:true},{at:row.end,rank,row,start:false}])).sort((a,b)=>a.at-b.at);
+      const active=new Map(),intervals=[];let last=events[0]?.at;
+      for(let i=0;i<events.length;) {
+        const at=events[i].at;
+        if(at>last && active.size) {
+          const row=active.get(Math.min(...active.keys())),used=row.consumedPercent*(at-last)/(row.end-row.start),prior=intervals.at(-1);
+          if(prior&&prior.end===last&&prior.plan===row.plan&&Math.abs(prior.consumedPercent/(prior.end-prior.start)-used/(at-last))<1e-12){prior.end=at;prior.consumedPercent+=used;}
+          else intervals.push({start:last,end:at,plan:row.plan,consumedPercent:used});
+        }
+        let end=i;while(end<events.length&&events[end].at===at)end++;
+        for(let j=i;j<end;j++)if(!events[j].start)active.delete(events[j].rank);
+        for(let j=i;j<end;j++)if(events[j].start)active.set(events[j].rank,events[j].row);
+        last=at;i=end;
+      }
+      const points=[...new Map(sources.slice().reverse().flatMap(h=>(h.points||[]).map(p=>[p.at,p]))).values()].sort((a,b)=>a.at-b.at);
+      const tokenSources=sources.slice().sort((a,b)=>(Date.parse(a.tokens?.updatedAt)||0)-(Date.parse(b.tokens?.updatedAt)||0));
+      const days=[...new Map(tokenSources.flatMap(h=>(h.tokens?.days||[]).filter(Boolean).map(d=>[d.date,d]))).values()];
+      combined={...combined,intervals,points,tokens:{...tokenSources.at(-1)?.tokens,days}};
+    }
+    for(const account of aliases)result.push({...combined,accountId:account.id,identity:account.historyIdentity||combined.identity});
+  }
+  return result;
+}
 
 // Intersection of actual monitored intervals, never the sum of unrelated sample
 // durations. Percent declines are spread only within their short observed pair.
@@ -78,6 +122,7 @@ export function measurePace(account, history, now) {
 export { planUsage as simulateRunway } from './usage-strategy.js';
 
 export function forecastUsage(accounts, histories, now, multiplier = 1, useResets = true) {
+  histories = reconcileHistories(accounts,histories,now);
   const prepared = prepareUsage(accounts,now), selected = prepared.selected, models = [], paces = [];
   let unknownResets = 0, shortWindows = false, exhausted = false;
   const result = {status:'learning',message:'Collecting account-wide readings',days:null,rate:null,hours:0,early:false,
@@ -125,6 +170,7 @@ function tokenDays(value) {
 const colors = ['#aebeFF','#92ddbd','#f2c785','#d2a5f4','#87cced','#ed9db3','#b9d58b'];
 export const historyColor = (index, palette = colors) => palette[Math.max(0,index) % palette.length];
 export function historySeries(accounts, histories, now, days, metric, paletteAccounts = accounts, palette = colors) {
+  histories = reconcileHistories(accounts,histories,now);
   const selected = uniqueAccounts(accounts,now), cutoff = now/1000-days*DAY;
   return selected.map(account=>{
     const history=matchingHistory(account,histories);

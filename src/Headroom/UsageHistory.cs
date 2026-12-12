@@ -5,6 +5,7 @@ using System.Text.Json;
 
 namespace Headroom;
 
+public record HistoryBinding(string Key, List<string> Sources);
 public record TokenDay(string Date, long Tokens);
 public record TokenHistory(List<TokenDay>? Days, long? LifetimeTokens, DateTimeOffset? UpdatedAt);
 public record UsageObservation(long At, string? Plan, Usage Usage);
@@ -36,6 +37,79 @@ internal sealed class UsageHistory(string directory)
         JsonSerializer.Serialize(new[] { account.Email?.ToLowerInvariant() ?? account.Id,
             account.WorkspaceId ?? AccountIdentity.Workspace(account) }, AppJson.Default.StringArray)))).ToLowerInvariant();
     private string FileFor(string key, string extension) => Path.Combine(Folder, key + extension);
+    private Dictionary<string, HistoryBinding>? bindings;
+    private static bool ValidKey(string? key) => key is { Length: 64 } && key.All(char.IsAsciiHexDigit);
+    private Dictionary<string, HistoryBinding> Bindings()
+    {
+        if (bindings is not null) return bindings;
+        string file = Path.Combine(Folder, "bindings.json");
+        var saved = File.Exists(file) ? JsonSerializer.Deserialize(File.ReadAllText(file), AppJson.Default.DictionaryStringHistoryBinding) ?? [] : [];
+        if (saved.Any(p => !ValidKey(p.Key) || p.Value is null || !ValidKey(p.Value.Key) || p.Value.Sources is null || p.Value.Sources.Any(k => !ValidKey(k))))
+            throw new InvalidDataException("Saved history bindings are invalid; existing history files were retained.");
+        return bindings = saved;
+    }
+    // Bind only explicitly compatible configurations; never scan other users'
+    // log files by workspace ID. Source logs are retained without rewriting.
+    public AccountConfig Bind(AccountConfig account, IReadOnlyList<AccountConfig> known, DateTimeOffset now)
+    {
+        lock (sync)
+        {
+            var peers = known.Where(p => AccountIdentity.SameResource(account, p)).Append(account).ToList();
+            if (AccountIdentity.Personal(account) is null && peers.Any(p => AccountIdentity.Personal(p) == true))
+                account = account with { PersonalWorkspace = true };
+            string? resource = AccountIdentity.Resource(account);
+            if (resource is null) return account;
+            string resourceKey = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(resource))).ToLowerInvariant();
+            var map = Bindings();
+            map.TryGetValue(resourceKey, out var binding);
+            var sources = peers.Select(Identity).Concat(binding?.Sources ?? []).ToHashSet(StringComparer.Ordinal);
+            foreach (var previous in map.Values.Where(b => sources.Contains(b.Key)).ToList()) sources.UnionWith(previous.Sources);
+            long until = now.ToUnixTimeSeconds();
+            string key = binding?.Key ?? sources.OrderByDescending(k => Intervals(Get(k).Observations, until - 30 * 86400, until).Sum(i => i.End - i.Start))
+                .ThenByDescending(k => Get(k).Observations.Count).ThenBy(k => k, StringComparer.Ordinal).First();
+            sources.Add(key);
+            var updated = new HistoryBinding(key, sources.Order(StringComparer.Ordinal).ToList());
+            if (binding is null || binding.Key != key || !binding.Sources.SequenceEqual(updated.Sources))
+            {
+                var next = new Dictionary<string, HistoryBinding>(map, StringComparer.Ordinal) { [resourceKey] = updated };
+                Directory.CreateDirectory(Folder);
+                string file = Path.Combine(Folder, "bindings.json"), temporary = file + ".tmp";
+                File.WriteAllText(temporary, JsonSerializer.Serialize(next, AppJson.Default.DictionaryStringHistoryBinding));
+                File.Move(temporary, file, true);
+                bindings = next;
+            }
+            return account with { HistoryKey = key };
+        }
+    }
+    // A sweep selects one compatible source for each instant, preserving gaps
+    // and proportional consumption without double-counting overlapping aliases.
+    internal static List<ObservedInterval> CombineIntervals(IReadOnlyList<List<ObservedInterval>> sources)
+    {
+        var events = sources.SelectMany((rows, rank) => rows.SelectMany(row => new[] {
+            (At: row.Start, Rank: rank, Row: row, Start: true), (At: row.End, Rank: rank, Row: row, Start: false) })).OrderBy(e => e.At).ToArray();
+        var active = new SortedDictionary<int, ObservedInterval>();
+        var result = new List<ObservedInterval>();
+        long previous = events.FirstOrDefault().At;
+        for (int i = 0; i < events.Length;)
+        {
+            long at = events[i].At;
+            if (at > previous && active.Count > 0)
+            {
+                var row = active.First().Value;
+                double used = row.ConsumedPercent * (at - previous) / (row.End - row.Start);
+                var item = new ObservedInterval(previous, at, row.Plan, used);
+                if (result.LastOrDefault() is { } last && last.End == previous && last.Plan == row.Plan &&
+                    Math.Abs(last.ConsumedPercent / (last.End - last.Start) - used / (at - previous)) < 1e-12)
+                    result[^1] = last with { End = at, ConsumedPercent = last.ConsumedPercent + used };
+                else result.Add(item);
+            }
+            int end = i; while (end < events.Length && events[end].At == at) end++;
+            for (int j = i; j < end; j++) if (!events[j].Start) active.Remove(events[j].Rank);
+            for (int j = i; j < end; j++) if (events[j].Start) active[events[j].Rank] = events[j].Row;
+            previous = at; i = end;
+        }
+        return result;
+    }
     private Entry Get(string key)
     {
         if (entries.TryGetValue(key, out var found)) return found;
@@ -179,13 +253,21 @@ internal sealed class UsageHistory(string directory)
         lock (sync)
         {
             string key = Identity(account);
-            var entry = Get(key);
             long until = now.ToUnixTimeSeconds();
-            var points = entry.Observations.Where(p => p.At >= until - 90 * 86400 && p.At <= until)
-                .GroupBy(p => p.At / 900).Select(g => g.Last())
+            var keys = Bindings().Values.Where(b => b.Key == key).SelectMany(b => b.Sources).Append(key).Distinct();
+            var sources = keys.Select(k => (Key: k, Entry: Get(k), Intervals: Intervals(Get(k).Observations, until - 30 * 86400, until)))
+                .OrderByDescending(s => s.Intervals.Sum(i => i.End - i.Start)).ThenBy(s => s.Key, StringComparer.Ordinal).ToList();
+            var intervals = CombineIntervals(sources.Select(s => s.Intervals).ToList());
+            var points = sources.SelectMany(s => s.Entry.Observations.Where(p => p.At >= until - 90 * 86400 && p.At <= until)
+                .GroupBy(p => p.At / 900).Select(g => g.Last())).DistinctBy(p => p.At / 900).OrderBy(p => p.At)
                 .Select(p => new HistoryPoint(p.At, Weekly(p.Usage)?.Remaining, p.Usage.ResetCount)).ToList();
-            return new(account.Id, key, entry.Tokens, points, Observe(entry.Observations, until - 30 * 86400, until), entry.Observations.FirstOrDefault(p => p.At <= until)?.At, entry.Error ?? entry.IntegrityWarning,
-                Intervals(entry.Observations, until - 30 * 86400, until));
+            var tokens = sources.Select(s => s.Entry.Tokens).OrderByDescending(t => t.UpdatedAt).ToList();
+            var days = tokens.Any(t => t.Days is not null) ? tokens.SelectMany(t => t.Days ?? []).DistinctBy(d => d.Date).OrderBy(d => d.Date).TakeLast(730).ToList() : null;
+            var combinedTokens = new TokenHistory(days, tokens.FirstOrDefault(t => t.LifetimeTokens is not null)?.LifetimeTokens, tokens.FirstOrDefault()?.UpdatedAt);
+            var errors = sources.Select(s => s.Entry.Error ?? s.Entry.IntegrityWarning).Where(e => e is not null).Distinct().ToList();
+            return new(account.Id, key, combinedTokens, points, ObserveIntervals(intervals),
+                sources.SelectMany(s => s.Entry.Observations).Where(p => p.At <= until).Select(p => (long?)p.At).Min(),
+                errors.Count > 0 ? string.Join(" ", errors) : null, intervals);
         }
     }
     public Usage WithWindowState(AccountConfig account, Usage usage, DateTimeOffset? observedAt = null)
@@ -249,8 +331,12 @@ internal sealed class UsageHistory(string directory)
 
     internal static List<ObservedDay> Observe(IReadOnlyList<UsageObservation> points, long since, long until = long.MaxValue)
     {
+        return ObserveIntervals(Intervals(points, since, until));
+    }
+    private static List<ObservedDay> ObserveIntervals(IEnumerable<ObservedInterval> intervals)
+    {
         var result = new Dictionary<(string Date, string? Plan), (double Used, long Seconds)>();
-        foreach (var interval in Intervals(points, since, until))
+        foreach (var interval in intervals)
         {
             long cursor = interval.Start;
             while (cursor < interval.End)

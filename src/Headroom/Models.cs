@@ -14,10 +14,11 @@ public record Usage(List<Quota> Quotas, int? ResetCount, List<ResetCredit>? Rese
     double? CreditBalance = null, bool CreditsUnlimited = false, bool? OrdinaryUsageAllowed = null, string? AccountId = null);
 public record LoginInfo(string AccountId, string Url, string? Code);
 public record AccountView(string Id, string Name, string? Email, string Workspace, string? WorkspaceId, string? Plan, bool SignedIn,
-    bool Busy, Usage? Usage, DateTimeOffset? UpdatedAt, string? Error, string? HistoryIdentity = null);
+    bool Busy, Usage? Usage, DateTimeOffset? UpdatedAt, string? Error, string? HistoryIdentity = null, bool? PersonalWorkspace = null);
 public record DashboardView(List<AccountView> Accounts, LoginInfo? Login);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = false)]
+[JsonSerializable(typeof(Dictionary<string, HistoryBinding>))]
 [JsonSerializable(typeof(List<AccountConfig>))]
 [JsonSerializable(typeof(LoginInput))]
 [JsonSerializable(typeof(Message))]
@@ -44,16 +45,16 @@ internal static class AccountIdentity
             Clean(result.Field("workspaceRouting").Field("chatgptAccountId").Text()), Clean(account.Field("planType").Text()));
     }
 
-    private static bool? PersonalPlan(string? plan) => plan switch
+    internal static bool? PersonalPlan(string? plan) => plan switch
     {
         "free" or "go" or "plus" or "pro" or "prolite" or "promax" => true,
-        "team" or "business" or "enterprise" or "ent26" or "edu" => false,
-        _ => null
+        null or "unknown" => null,
+        _ => false
     };
 
     // Only a matching confirmed account ID authorizes carrying optional metadata
     // and its history binding forward. An explicit new workspace starts separately.
-    internal static AccountConfig Resolve(AccountConfig previous, AccountConfig current, string? usageAccountId)
+    internal static AccountConfig Resolve(AccountConfig previous, AccountConfig current, string? usageAccountId, string? usagePlan = null)
     {
         string? reported = Clean(usageAccountId);
         if (current.WorkspaceId is string routed && reported is not null && routed != reported)
@@ -66,7 +67,7 @@ internal static class AccountIdentity
             string.Equals(previous.Email, current.Email, StringComparison.OrdinalIgnoreCase);
         bool sameWorkspace = confirmed is not null && confirmed == previousId;
         bool? priorScope = PersonalPlan(previous.Plan) ?? previous.PersonalWorkspace;
-        bool? currentScope = PersonalPlan(current.Plan) ?? (sameWorkspace ? priorScope : null);
+        bool? currentScope = PersonalPlan(usagePlan) ?? PersonalPlan(current.Plan) ?? (sameWorkspace ? priorScope : null);
         bool sameOwner = sameWorkspace && (sameEmail || priorScope == true && currentScope == true);
         return current with
         {
@@ -78,6 +79,20 @@ internal static class AccountIdentity
             PersonalWorkspace = currentScope
         };
     }
+
+    internal static bool? Personal(AccountConfig account) => PersonalPlan(account.Plan) ?? account.PersonalWorkspace;
+    internal static bool SameResource(AccountConfig a, AccountConfig b)
+    {
+        if (a.WorkspaceId is null || a.WorkspaceId != b.WorkspaceId) return false;
+        bool? ap = Personal(a), bp = Personal(b);
+        bool sameEmail = a.Email is not null && b.Email is not null && string.Equals(a.Email, b.Email, StringComparison.OrdinalIgnoreCase);
+        if (ap == false || bp == false) return sameEmail;
+        if (ap == true && bp == true) return true;
+        return sameEmail || (ap == true || bp == true) && (a.Email is null || b.Email is null);
+    }
+    internal static string? Resource(AccountConfig account) => account.WorkspaceId is null ? null :
+        Personal(account) == true ? "personal:" + account.WorkspaceId : account.Email is not null ?
+        JsonSerializer.Serialize(new[] { "member", account.WorkspaceId, account.Email.ToLowerInvariant() }, AppJson.Default.StringArray) : null;
 
     public static string Workspace(AccountConfig config) => config.WorkspaceName ??
         (config.Plan is "free" or "go" or "plus" or "pro" or "prolite" or "promax" ? "Personal" :

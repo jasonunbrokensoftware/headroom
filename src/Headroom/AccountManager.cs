@@ -9,7 +9,7 @@ internal sealed class AccountManager : IAsyncDisposable
         public AccountConfig Config = config;
         public bool SigningUp;
         public AccountView View = new(config.Id, AccountIdentity.Name(config), config.Email, AccountIdentity.Workspace(config),
-            config.WorkspaceId, config.Plan, false, false, null, null, null, UsageHistory.Identity(config));
+            config.WorkspaceId, config.Plan, false, false, null, null, null, UsageHistory.Identity(config), AccountIdentity.Personal(config));
         public readonly SemaphoreSlim Gate = new(1, 1);
     }
     private sealed record PendingLogin(Entry Entry, CodexRpc Rpc, string LoginId, LoginInfo Info, bool NewAccount);
@@ -121,13 +121,23 @@ internal sealed class AccountManager : IAsyncDisposable
                 var observedAt = DateTimeOffset.UtcNow;
                 if (signedIn)
                 {
-                    var resolved = AccountIdentity.Resolve(previous, identity, usage?.AccountId);
+                    var resolved = AccountIdentity.Resolve(previous, identity, usage?.AccountId, UsageHistory.Weekly(usage)?.Plan);
                     lock (sync)
                     {
-                        if (e.Config != resolved) { e.Config = resolved; Save(); }
+                        try
+                        {
+                            resolved = history.Bind(resolved, entries.Values.Select(p => p.Config).ToList(), observedAt);
+                            foreach (var peer in entries.Values.Where(p => p != e && AccountIdentity.SameResource(resolved, p.Config)))
+                            {
+                                peer.Config = peer.Config with { HistoryKey = resolved.HistoryKey };
+                                peer.View = peer.View with { HistoryIdentity = UsageHistory.Identity(peer.Config) };
+                            }
+                        }
+                        catch { try { history.SetError(resolved, "History identity could not be updated. Existing history files were retained; refresh to retry."); } catch { } }
+                        e.Config = resolved; Save();
                         e.View = e.View with { Name = AccountIdentity.Name(resolved), Email = resolved.Email,
                             Workspace = AccountIdentity.Workspace(resolved), WorkspaceId = resolved.WorkspaceId,
-                            Plan = resolved.Plan, HistoryIdentity = UsageHistory.Identity(resolved) };
+                            Plan = resolved.Plan, HistoryIdentity = UsageHistory.Identity(resolved), PersonalWorkspace = AccountIdentity.Personal(resolved) };
                     }
                 }
                 if (signedIn && usage is not null)
