@@ -58,6 +58,20 @@ const alternative={days:7379/1440,redemptions:2,steps:[[0,239],[239,3779],[3779,
 assert.ok(Math.abs(f.rate-.04)<1e-9);
 check(verified(m,f.rate,f)>=verified(m,f.rate,alternative)-1e-8 &&
   recommendUsage([a],now,f.rate,f).next.action==='use','B use the balance first and reach at least 122 h 59 min');
+// Move the second expiry across depletion. The first credit can be spent a
+// minute before short eligibility closes. The next can wait until depletion
+// or a minute before its own deadline, whichever comes first.
+for(let short=1;short<=5;short++) for(let last=60;last<=65;last++) {
+  const cutoff=short*60-1, second=Math.min(cutoff+3600,last*60-1);
+  const account={...m[0],shortEligibleUntil:short/24,useDeadline:short/24,resets:[6/24,last/24]};
+  const path=[[0,cutoff],[cutoff,second],[second,second+3600]].map(([start,end])=>({
+    id:'a',spendingId:'a',action:start===0?'use':'redeem',day:start/1440,until:end/1440
+  }));
+  const minimum=verified([account],f.rate,{days:path.at(-1).until,redemptions:2,steps:path});
+  const candidate=planUsage([account],f.rate);
+  assert.ok(verified([account],f.rate,candidate)>=minimum-1e-8,'short '+short+' h, second expiry '+last+' h');
+}
+console.log('PASS 30 successive credit schedules on either side of depletion');
 
 const pair=[make('a',90,6*D,[8670]),make('b',50,6*D)], records=[history('a',25),history('b',0)];
 for (const n of [1,2]) {

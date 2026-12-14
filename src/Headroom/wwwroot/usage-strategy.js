@@ -177,11 +177,14 @@ function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=fa
     if(spending.pendingWindow) {spending.next=time+7;spending.pendingWindow=false;}
     if(startingClock && action.action==='use')action.startClock=true;
     const events=accounts.flatMap(b=>[b.next,b.availableAt,b.useDeadline??Infinity,...(policy==='none'?[]:b.resets)]);
-    if(policy==='window' || policy==='weekly') {
+    if(policy==='window' || policy==='weekly' || policy==='successive') {
       // Keep the chosen instant across intermediate events. Recomputing the
       // midpoint on every step would push the decision past its deadline.
-      if(redeemAt===null || scheduled || chosen.action==='redeem')
-        redeemAt=redemptionPoint(spending,time,rate,policy==='window');
+      if(redeemAt===null || scheduled || chosen.action==='redeem') {
+        // A redemption clears short-window eligibility. Later credits can
+        // still qualify from newly consumed weekly allowance.
+        redeemAt=redemptionPoint(spending,time,rate,policy==='window' || (policy==='successive' && redemptions===0));
+      }
       if(redeemAt!==null)events.push(redeemAt);
     }
     if(policy==='expiry'||policy==='rescue'||policy==='last-chance') for(const b of accounts) if(b!==spending) events.push(expiryScore(b,time,rate));
@@ -257,7 +260,10 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null)
       (a.redemptions===b.redemptions && a.waste<b.waste-EPS)));
   candidates: for(const variant of inventory.variants) {
     const policies=variant.some(a=>a.resets.length)?['preserve','expiry','deadline','rescue','last-chance']:['none'];
-    if(variant.length===1 && variant[0].resets.length && variant[0].shortEligibleUntil>0)policies.push('window');
+    if(variant.length===1 && variant[0].resets.length && variant[0].shortEligibleUntil>0) {
+      policies.push('window');
+      if(variant[0].resets.length>1)policies.push('successive');
+    }
     if(variant.length===1 && variant[0].resets.length)policies.push('weekly');
     for(const policy of policies) {
       const all=actions(variant,0,dailyRate,policy);
