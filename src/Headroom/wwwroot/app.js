@@ -12,8 +12,11 @@ let forecastClient=null;
 const historyPending = app => !app.historyLoaded || (app.historyWanted && app.historyWanted!==app.historyRevision);
 const forecastKey = app => JSON.stringify([app.accounts.map(a=>[historyBinding(a),a.historyIdentity,a.plan,a.signedIn,a.error,a.updatedAt,a.usage]),app.historyRevision,app.historyAt,app.historyAccount,app.paceMultiplier,app.includeResets]);
 const unavailableForecast = (message,status='unavailable') => ({status,message,rate:null,days:null,points:[],steps:[],early:false});
+// Reuse the balance predicate on both sides of the cache. This covers both
+// the inclusive age limit and readings that were initially in the future.
+const freshnessChanged = (app,at) => app.accounts.some(a=>isFresh(a,at)!==isFresh(a,app.now));
 const validForecastCache = app => app.analysisResult && app.analysisKey===forecastKey(app) &&
-  app.now>=app.analysisResult.now && app.now<app.analysisExpires;
+  app.now>=app.analysisResult.now && app.now<app.analysisExpires && !freshnessChanged(app,app.analysisResult.now);
 function shownForecast(app,kind) {
   if(app.connectionError||app.historyError||app.stopped)return unavailableForecast('Reconnect and refresh history for a current forecast.');
   if(historyPending(app))return unavailableForecast('Reading usage history…','learning');
@@ -73,7 +76,10 @@ createApp({
   watch: {
     accounts:'requestForecasts',histories:'requestForecasts',historyAccount:'requestForecasts',paceMultiplier:'requestForecasts',includeResets:'requestForecasts',
     connectionError:'requestForecasts',historyError:'requestForecasts',historyLoaded:'requestForecasts',
-    now(){if(!this.analysisError && (this.now<this.analysisStartedAt || this.now>=this.analysisExpires && !this.analysisBusy))this.requestForecasts();}
+    now(){
+      if(!this.analysisError && (this.now<this.analysisStartedAt || !this.analysisBusy &&
+        (this.now>=this.analysisExpires || freshnessChanged(this,this.analysisStartedAt))))this.requestForecasts();
+    }
   },
   methods: {
     async requestForecasts() {
@@ -90,7 +96,7 @@ createApp({
       try {
         const result=await forecastClient.run(payload);
         if(generation!==this.analysisGeneration || historyPending(this) || key!==forecastKey(this) || this.now<payload.now)return;
-        const deadlines=this.accounts.flatMap(a=>[Date.parse(a.updatedAt)+90000,...(a.usage?.quotas||[]).map(q=>q.resetsAt*1000),...(a.usage?.resets||[]).map(r=>r.expiresAt*1000)]).filter(t=>Number.isFinite(t)&&t>payload.now);
+        const deadlines=this.accounts.flatMap(a=>[...(a.usage?.quotas||[]).map(q=>q.resetsAt*1000),...(a.usage?.resets||[]).map(r=>r.expiresAt*1000)]).filter(t=>Number.isFinite(t)&&t>payload.now);
         const firstEvents=[result.overview,result.detail].flatMap(f=>[f.steps?.[0]?.until,f.recovery]).filter(t=>Number.isFinite(t)&&t>0).map(t=>payload.now+t*86400000);
         this.analysisExpires=Math.min(payload.now+60000,...deadlines,...firstEvents);
         this.analysisResult=result;this.analysisKey=key;
