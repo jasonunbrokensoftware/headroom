@@ -105,3 +105,7 @@ for(const [seconds,expected] of [[-1,'Awaiting refresh'],[0,'Awaiting refresh'],
   check(app.timeLeft(sec+seconds)===expected,'D '+seconds+' seconds display as '+expected);
 }
 assert.equal(app.timeLeft(null),'Time unknown');
+app.now+=1;
+assert.equal(app.timeLeft(sec+1),'<1s');
+assert.equal(app.timeLeft(sec+60),'59s');
+assert.equal(app.timeLeft(sec+86400+60),'1d');

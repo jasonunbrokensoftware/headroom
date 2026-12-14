@@ -269,10 +269,13 @@ createApp({
     },
     timeLeft(seconds) {
       if(seconds==null) return 'Time unknown';
-      const minutes=Math.ceil((seconds-this.now/1000)/60);
-      if(minutes<=0) return 'Awaiting refresh';
+      const ms=seconds*1000-this.now;
+      if(ms<=0) return 'Awaiting refresh';
+      if(ms<1000) return '<1s';
+      const total=Math.floor(ms/1000), minutes=Math.floor(total/60);
       const days=Math.floor(minutes/1440), hours=Math.floor(minutes%1440/60), rest=minutes%60;
-      return (days ? days+'d ' : '')+(hours ? hours+'h ' : '')+(rest || (!days&&!hours) ? rest+'m' : '');
+      return [days && days+'d',hours && hours+'h',rest && rest+'m',
+        !days && total%60 && total%60+'s'].filter(Boolean).join(' ');
     }
   },
   beforeUnmount(){forecastClient?.cancel();clearInterval(this.poll);clearInterval(this.clock);},
