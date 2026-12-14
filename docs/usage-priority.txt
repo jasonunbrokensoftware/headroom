@@ -65,8 +65,13 @@ expiry-aware and rescue strategies, including one-hour and five-minute leads,
 as well as different first actions. These leads are forecast scenarios, not
 an instruction to wait until the last possible instant to redeem.
 
-For one account the planner also compares waiting until shortly before
-short-window eligibility ends or a credit expires. The modeled lead is a
+When only one account can supply work, the planner also compares waiting
+until shortly before short-window eligibility ends or a credit expires.
+This includes an account that needs a reset before it can supply work.
+Other accounts stay in the simulation so a refill can make them available
+later. Switching accounts recalculates the redemption time for the new
+account. A credit that expires exactly at depletion must be redeemed
+earlier to contribute. The modeled lead is a
 minute or half a shorter opportunity. If the weekly balance must first drop
 below 80%, only the time strictly after that threshold qualifies. An already
 eligible credit in its last minute keeps the immediate redemption option.
@@ -124,7 +129,11 @@ when any source reading enters or leaves the allowed freshness interval.
 
 Use next presents the winning first action. Later account rows are alternatives,
 not a promised fixed sequence. Expiration/deadline explanations refer to actual
-planned redemptions. No independent start-by urgency is invented. Reset actions
+planned redemptions. Reset next shows the earlier of credit expiry and
+the end of the current qualifying period. A later credit expiry appears
+separately. If weekly usage alone still qualifies, a shorter window
+refilling does not end eligibility. With no measured pace, use the last
+known qualifying refill when all qualifying windows have dates. Reset actions
 show discarded balance and displaced-schedule cautions. Retained, extrapolated,
 conditional and limited-search scenarios disclose their actual basis.
 

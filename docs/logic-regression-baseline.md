@@ -52,6 +52,12 @@ The checked-in [baseline](../tests/audit-134/feasible-schedules.json) stores ver
 
 The [renewal boundary checks](../tests/renewal-boundaries.mjs) vary pace, account order, and refill alignment across 24 scenarios. Seven exposed a missed later refill in the first revision. The independent schedule spends the two earliest balances, activates the uncredited account after refill and spends the larger newly available allowance before the smaller one. Each schedule must be feasible under both ledgers. The production planner may select any order that reaches the verified duration. A synthetic clock bounds the search independently of machine speed.
 
+## Empty accounts and reset deadlines
+
+[The roster and eligibility tests](../tests/reset-opportunities.mjs) replay 30 successive-reset schedules and 26 weekly schedules, first alone and then with an exhausted account in both orders. The added account contributes no demand or allowance before the interruption. The first choice, projected duration, number of credits and discarded capacity must remain at least as favorable as the original. Two independent ledgers validate the reference and selected schedules. Other tests cover a returning account, an initial redemption after depletion or a short-window block, and disabled credits.
+
+The [browser checks](../tests/audit-134/browser.mjs) require the overview and account order to agree on the 75-second eligibility cutoff even though the credit expires in a day. They check the warning at 60, 59 and 29 seconds and the removal of expired advice. The model tests also cover missing expiry dates, ties, the 80% threshold, and recommendations before pace is known.
+
 ## Running the checks
 
 From the repository root, use `node tests/logic-gate.mjs --full` with the [development prerequisites](../README.md#development-checks). The full gate requires the rendered checks. Partial worker partitions and skipped independent reference cases fail the gate.
