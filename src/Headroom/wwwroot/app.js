@@ -237,7 +237,11 @@ createApp({
     accountStatus(a) { return this.isLoading(a) ? 'Checking…' : a.busy ? 'Refreshing…' : this.needsSignIn(a) ? 'Sign in needed' : this.isStale(a) ? 'Stale' : a.error ? 'Unavailable' : a.usage?.ordinaryUsageAllowed === false ? 'Limit reached' : a.usage?.ordinaryUsageAllowed == null ? 'Usage unconfirmed' : 'Connected'; },
     duplicate(a) { return a.signedIn && this.accounts.some(b=>b.id!==a.id && b.signedIn && accountIdentity(a,this.accounts)===accountIdentity(b,this.accounts)); },
     planName(plan) { return ({free:'Free', go:'Go', plus:'Plus', pro:'Pro 200', prolite:'Pro 100', promax:'Pro 500', team:'Team', business:'Business', enterprise:'Enterprise', ent26:'Enterprise', edu:'Edu', unknown:'Unknown plan'})[plan] || (plan || 'Unknown plan').replaceAll('_', ' '); },
-    amount(value) { return value == null ? 'Unavailable' : new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value); },
+    amount(value) {
+      if(value==null)return 'Unavailable';
+      const precision=value>0 && value<.01 ? {maximumSignificantDigits:2} : {maximumFractionDigits:2};
+      return new Intl.NumberFormat(undefined,precision).format(value);
+    },
     compact(value) { return new Intl.NumberFormat(undefined,{notation:'compact',maximumFractionDigits:1}).format(value); },
     dayLabel(seconds, utc = true) { return new Date(seconds*1000).toLocaleDateString(undefined,{month:'short',day:'numeric',timeZone:utc?'UTC':undefined}); },
     runway(days) { return days == null ? 'Learning…' : days >= 30 ? '30+ days' : days < 1 ? (days <= 0 ? 'Now' : '≈ ' + this.amount(days*24) + ' hours') : '≈ ' + this.amount(days) + ' days'; },
