@@ -111,8 +111,8 @@ function actions(accounts,time,rate,policy) {
   });
 }
 
-// The same timing choices apply when only one balance is spendable in a
-// larger roster. Empty or blocked accounts still participate in every event.
+// The same timing choices apply when only one account can supply work in
+// a larger roster, including when it needs a reset to start.
 function timingPolicies(account) {
   if(!account?.resets.length)return [];
   if(!(account.shortEligibleUntil>0))return ['weekly'];
@@ -317,19 +317,24 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null)
   let alternative=null;
   if(models.length>1 && models.some(a=>a.resets.length)) {
     const spendable=models.filter(a=>usable(a,0));
-    const only=spendable.length===1 ? models.indexOf(spendable[0]) : -1;
     // Finish the existing renewal choices before trying precise deadlines.
     // A variant may omit some credits but always retains all the accounts.
     alternatives: for(const timed of [false,true]) {
-      if(timed && only<0)break;
+      if(timed && spendable.length>1)break;
       for(const variant of inventory.variants) {
         if(!variant.some(a=>a.resets.length))continue;
-        const policies=timed ? timingPolicies(variant[only]) : ['renew','renew-capacity'];
-        for(const policy of policies) {
-          const projected=rollout(variant,dailyRate,horizon,policy,null,false,!timed,rolloutBudget);
+        // If work starts with a redemption, its account depends on the
+        // selected credit inventory. Also retain the option of redeeming
+        // a partial balance now before timing subsequent credits.
+        const target=timed ? actions(variant,0,dailyRate,'weekly')[0]?.a : null;
+        const policies=timed ? timingPolicies(target) : ['renew','renew-capacity'];
+        const starts=target && usable(target,0) && redeemable(target,0)
+          ? [null,{id:target.id,action:'redeem'}] : [null];
+        for(const policy of policies) for(const first of starts) {
+          const projected=rollout(variant,dailyRate,horizon,policy,first,false,!timed,rolloutBudget);
           if(projected.days===null && rolloutBudget?.expired()){budgetLimited=true;break alternatives;}
           if(projected.days!==null && better(projected,alternative?.projected))
-            alternative={variant,projected,policy,startClocks:!timed};
+            alternative={variant,projected,policy,first,startClocks:!timed};
         }
       }
     }
@@ -394,8 +399,8 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null)
     result.limitedSearch ||= limited;result.searchLimited=limited;result.searchStates=visited;result.searchGridHours=6;
   }
   if(alternative && better(alternative.projected,result)) {
-    const {variant,policy,startClocks}=alternative;
-    result={...result,...rollout(variant,dailyRate,horizon,policy,null,true,startClocks),strategy:policy,
+    const {variant,policy,first,startClocks}=alternative;
+    result={...result,...rollout(variant,dailyRate,horizon,policy,first,true,startClocks),strategy:policy,
       ignoredResets:models.reduce((s,a,i)=>s+a.resets.length-variant[i].resets.length,0)};
   }
   result.budgetLimited=!!budget && (budgetLimited || budget.expired());
