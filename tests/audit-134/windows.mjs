@@ -75,3 +75,16 @@ for(const schedule of [expected,planUsage([original],rate,14),planUsage([origina
   assert.equal(schedule.redemptions,1);
 }
 console.log('PASS preserve a free refill when a later reset gives equal runway with fewer redemptions');
+
+// If a credit is already usable and expires before the next normal poll,
+// deliberately waiting for another reading can lose it altogether.
+for(const expires of [15,59,60,61,121]) {
+  const plus={...original,balance:.09,shortEligibleUntil:3600/D,useDeadline:3600/D,resets:[expires/D]};
+  const plan=planUsage([plus],1);
+  verifySchedule([plus],1,plan);
+  replay([plus],plan.steps,1,plan.days);
+  assert.equal(plan.redemptions,1);
+  assert.equal(plan.first.action,expires<=60?'redeem':'use');
+  assert.ok(plan.steps.find(s=>s.action==='redeem').day*D<expires);
+}
+console.log('PASS keep immediately eligible credits inside the final refresh interval');
