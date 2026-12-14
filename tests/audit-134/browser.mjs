@@ -67,4 +67,26 @@ try{
  check('F5 nonzero Plus capacity stays visibly positive',result.plus.capacity==='0.004');
  check('S2 disclose tight timing and avoid rounding past expiry',result.narrow.choice==='Use next: n@example.test' &&
    /less than a minute/.test(result.narrow.caption) && /2h 24m 15s/.test(result.narrow.timing));
+ const two=make('p',90,6*D,[6*3600,63*3600],'plus'), pace=history('p',10);
+ two.usage.quotas.push({bucketId:'codex',windowMinutes:300,remaining:50,resetsAt:sec+4*3600,plan:'plus'});
+ pace.intervals[0].plan='plus';
+ await scenario([two],[pace],now,async page=>{
+   check('B use existing balance before the two planned resets',
+     (await snapshot(page)).choice==='Use next: p@example.test' &&
+     await page.evaluate(()=>window.last.overview.days>=7379/1440-1e-8));
+ });
+ await scenario([make('a',90,6*D,[8670]),make('b',50,6*D)],[history('a',25),history('b',0)],now,async page=>{
+   check('C multi-account forecast warns of narrow redemption',
+     /less than a minute/.test(await page.locator('.runway-caption').innerText()));
+ });
+ await scenario([make('a',0,6*D,[6])],[history('a',25)],now,async page=>{
+   const deadline=page.locator('.priority-deadline strong');
+   check('D show six seconds until expiry',await deadline.innerText()==='6s');
+   await page.evaluate(t=>window.auditTime=t,now+5000);
+   await page.waitForTimeout(1200);
+   check('D countdown reaches the last second',await deadline.innerText()==='1s');
+   await page.evaluate(t=>window.auditTime=t,now+6000);
+   await page.locator('.priority-empty').waitFor({timeout:5000});
+   check('D no redemption shown at expiry',await deadline.count()===0);
+ });
 }finally{await browser.close();server.closeAllConnections();server.close();}
