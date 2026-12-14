@@ -161,8 +161,9 @@ export function forecastUsage(accounts, histories, now, multiplier = 1, useReset
   const faster = planUsage(models,rate*1.5,30,useResets,budget);
   forecast.limitedSearch ||= faster.limitedSearch;
   forecast.budgetLimited ||= faster.budgetLimited;
+  const timingWarning='This estimate relies on a reset with less than a minute to spare.';
   return {...base,...forecast,fasterDays:faster.days,status:forecast.days===null?'unavailable':forecast.days>=30?'covered':'shortage',
-    message:forecast.steps.some(step=>step.tightTiming)?'This estimate relies on a reset with less than a minute to spare.':
+    timingWarning,message:forecast.steps.some(step=>step.tightTiming)?timingWarning:
       forecast.limitedSearch?'Limited strategy search at this pace':forecast.days>=30?'No weekly shortage projected within 30 days':'Estimated first interruption at this pace'};
 }
 

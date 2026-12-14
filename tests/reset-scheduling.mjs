@@ -82,7 +82,24 @@ for (const n of [1,2]) {
   check(margin<60 && /less than a minute/.test(q.message),
     'C warn for '+n+' account(s) with '+Math.round(margin)+' seconds to spare');
 }
-const {app}=await uiModel(pair,records,now);
+// The same credit is safe for exactly one minute, then crosses the warning
+// threshold even while the cached forecast is valid.
+const {app}=await uiModel([make('a',0,6*D,[70])],[records[0]],now);
+await app.loadHistory();
+await app.requestForecasts();
+app.now=now+10000;
+assert.doesNotMatch(app.overviewForecast.message,/less than a minute/);
+app.now+=1000;
+assert.match(app.overviewForecast.message,/less than a minute/);
+app.now=now;
+for(const [seconds,tight] of [[59,true],[60,false],[61,false]]) {
+  const blocked={id:'x',capacity:.1,balance:.1,next:6,availableAt:seconds/D,
+    resetClearsBlock:true,shortEligibleUntil:seconds/D,resets:[1]};
+  const p=planUsage([blocked],.1);
+  assert.equal(p.first.action,'redeem');
+  assert.equal(p.steps[0].tightTiming,tight,'short-window margin '+seconds);
+}
+console.log('PASS C live warning boundary and covered short blocks');
 for(const [seconds,expected] of [[-1,'Awaiting refresh'],[0,'Awaiting refresh'],[1,'1s'],[6,'6s'],
   [59,'59s'],[60,'1m'],[61,'1m 1s'],[8670,'2h 24m 30s']]) {
   check(app.timeLeft(sec+seconds)===expected,'D '+seconds+' seconds display as '+expected);

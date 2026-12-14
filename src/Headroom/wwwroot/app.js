@@ -26,8 +26,12 @@ function shownForecast(app,kind) {
   const result=app.analysisResult[kind],elapsed=Math.max(0,(app.now-app.analysisResult.now)/86400000),shift=n=>Number.isFinite(n)?Math.max(0,n-elapsed):n;
   // Reaching the horizon gives a lower bound, not a date of exhaustion.
   const remaining=n=>n>=30?n:shift(n);
+  const steps=result.steps?.map(s=>({...s,day:shift(s.day),until:shift(s.until),resetExpiresAt:shift(s.resetExpiresAt),
+    redemptionDeadline:shift(s.redemptionDeadline),displaced:shift(s.displaced),nextRefill:shift(s.nextRefill)}));
+  // An immediate reset can enter its final minute between worker runs.
+  const urgent=steps?.some(s=>s.action==='redeem' && s.day===0 && Math.round(s.redemptionDeadline*86400000)<60000);
   return {...result,days:result.days==null?null:remaining(result.days),fasterDays:remaining(result.fasterDays),recovery:shift(result.recovery),
-    steps:result.steps?.map(s=>({...s,day:shift(s.day),until:shift(s.until),resetExpiresAt:shift(s.resetExpiresAt),displaced:shift(s.displaced),nextRefill:shift(s.nextRefill)})),
+    steps,message:urgent && result.timingWarning ? result.timingWarning : result.message,
     points:result.points.map(p=>({...p,day:shift(p.day)}))};
 }
 

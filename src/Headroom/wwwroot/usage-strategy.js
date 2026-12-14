@@ -157,9 +157,6 @@ function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=fa
     const a=chosen.a, action={id:a.id,action:chosen.action,day:time};
     firstAction??=action;
     if(chosen.action==='redeem') {
-      const deadline=Math.min(a.resets[0],a.balance>=.8*a.capacity-EPS && a.availableAt<=time+EPS
-        ? a.shortEligibleUntil??Infinity : Infinity);
-      if(deadline-time < 1/1440-EPS)action.tightTiming=true;
       action.displaced=a.balance<a.capacity-EPS?a.next:null;
       action.previousBalance=a.balance;
       action.resetExpiresAt=a.resets[0];
@@ -244,6 +241,25 @@ export function runwayUpperBound(models,rate,horizon=30) {
     bound=tighter;
   }
   return bound;
+}
+// All strategies report the pre-redemption balance and displaced weekly
+// refill. Derive the last eligible instant on the winning path, including
+// zero-duration redemptions and continuations from the lookahead searches.
+function markDeadlines(models,result) {
+  if(!result.redemptions)return;
+  const byId=new Map(models.map(a=>[a.id,a])), redeemed=new Set();
+  result.steps=result.steps.map(step=>{
+    if(step.action!=='redeem')return step;
+    const a=byId.get(step.id);
+    const weekly=step.previousBalance<.8*a.capacity-EPS ? step.displaced??Infinity : 0;
+    // A covered short block can also qualify until it clears. The first
+    // manual reset clears both sources of short-window eligibility.
+    const short=redeemed.has(step.id)?0:Math.max(a.shortEligibleUntil??0,a.availableAt??0);
+    redeemed.add(step.id);
+    const deadline=Math.min(step.resetExpiresAt,Math.max(weekly,short));
+    return {...step,redemptionDeadline:deadline,tightTiming:deadline-step.day<1/1440-EPS};
+  });
+  if(result.first?.action==='redeem')result.first={...result.first,tightTiming:result.steps[0].tightTiming};
 }
 const planCache=new Map(), searchCache=new Map();
 export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null) {
@@ -358,6 +374,7 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null)
   }
   result.budgetLimited=!!budget && (budgetLimited || budget.expired());
   result.limitedSearch ||= result.budgetLimited;
+  markDeadlines(models,result);
   // Keep the assumption visible rather than presenting a one-minute modeled
   // work interval as an exact request cost or promising a free activation.
   if(result.steps.some(step=>step.startClock))result.clockStartMinutes=1;
