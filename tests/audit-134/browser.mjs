@@ -80,6 +80,22 @@ try{
      (await snapshot(page)).choice==='Use next: p@example.test' &&
      await page.evaluate(()=>window.last.overview.days>=7379/1440-1e-8));
  });
+ const other=history('z',0);
+ other.intervals[0].plan='plus';
+ const later=structuredClone(two);
+ later.usage.resets[1].expiresAt=sec+65*3600;
+ await scenario([make('z',1,6*D,[],'plus'),later],[other,pace],now,async page=>{
+   check('One percent on another account preserves both timed resets',
+     (await snapshot(page)).choice==='Use next: p@example.test' &&
+     await page.evaluate(()=>window.last.overview.days>=7475/1440-1e-8));
+ });
+ await scenario([make('a',50,6*D,[4*3600]),make('b',5,1749*60)],[history('a',25),history('b',0)],now,async page=>{
+   await page.locator('.priority-details summary').click();
+   check('Weekly reset timing reaches the other free refill',
+     (await snapshot(page)).choice==='Use next: a@example.test' &&
+     /3h 59m/.test(await page.locator('.priority-details').innerText()) &&
+     await page.evaluate(()=>window.last.overview.days>=3189/1440-1e-8));
+ });
  const blocked=make('p',90,6*D,[D],'plus');
  blocked.usage.ordinaryUsageAllowed=false;
  blocked.usage.quotas.push({bucketId:'codex',windowMinutes:300,remaining:0,resetsAt:sec+75,plan:'plus'});
