@@ -49,6 +49,7 @@ try{
   result.beforeDrop=await snapshot(page);await change(low,present,now);
   await page.waitForFunction(()=>document.querySelector('.capacity-total .metric-value')?.textContent==='1.05',null,{timeout:8000});
   await page.waitForTimeout(600);result.duringDrop=await snapshot(page);
+  result.loading=await page.locator('.priority-loading').isVisible() && await page.locator('.runway-loading').isVisible();
   release();await page.waitForFunction(()=>window.last?.overview?.hours===6,null,{timeout:8000});
   await page.waitForTimeout(100);result.afterDrop=await snapshot(page);
  });
@@ -57,7 +58,7 @@ try{
  await scenario([a],[fresh[0]],now+90000,async page=>{result.at90=await snapshot(page);await page.evaluate(t=>window.auditTime=t,now+100000);await page.waitForTimeout(1250);result.at100=await snapshot(page);});
  console.log(JSON.stringify(result,null,2));
  check('control: the final pace and recommendation agree',Math.abs(result.afterDrop.pace-.2)<1e-8 && result.afterDrop.choice==='Use next: one@example.test');
- check('F1 no reset advice or mixed forecast while the current history is pending',!result.duringDrop.choice.includes('two@example.test') && !result.duringDrop.runway);
+ check('F1 no reset advice or mixed forecast while the current history is pending',result.loading && !result.duringDrop.choice.includes('@') && !result.duringDrop.runway);
  check('F4 expired balance cannot retain a visible forecast',result.at100.capacity==='Unavailable' && !result.at100.runway);
- check('F5 nonzero Plus capacity stays visibly positive',result.plus.capacity!=null && result.plus.capacity!=='0');
+ check('F5 nonzero Plus capacity stays visibly positive',result.plus.capacity==='0.004');
 }finally{await browser.close();server.closeAllConnections();server.close();}

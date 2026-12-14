@@ -62,13 +62,13 @@ Capacity totals and forecasts are estimates. Plan ratios, separate limits, reset
 
 ## Development checks
 
-Before building a release, run the independent logic gate with a modern Node.js and .NET 10 SDK:
+Before building a release, run the independent logic gate with modern Node.js, the .NET 10 SDK and Playwright. Set `HEADROOM_PLAYWRIGHT_PATH` to the Playwright package directory. Set `HEADROOM_BROWSER` to a Chromium or Edge executable if Playwright's Chromium is unavailable.
 
 ```sh
 node tests/logic-gate.mjs --full
 ```
 
-The [1.2.11 audit resolution](docs/logic-audit-resolution-1.2.11.md) closes the four 1.2.10 findings and records response-time consistency, per-value history provenance, chart chronology, forecast bounds, and the permanent regression gates. Forecast calculations run in a cancellable worker so the interface remains responsive. After publishing locally, run:
+The full gate runs the reference searches, production history fixtures, forecast and recommendation checks, and headless UI tests. Omitting `--full` runs a development subset. The [1.2.11 audit resolution](docs/logic-audit-resolution-1.2.11.md) covers the previous four findings. Forecast calculations run in a cancellable worker so the interface remains responsive. After publishing locally, run:
 
 ```powershell
 node tests/ui.mjs

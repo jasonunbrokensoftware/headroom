@@ -46,7 +46,8 @@ console.log('PASS 144 independent common-minute pace ledgers with gaps and plan 
 for(const n of [0,1,45,60]){
  const contents=JSON.parse(readFileSync('.test-data/audit-134/first-'+n+'.json'));const a=make('a',90,7*D+n);a.historyIdentity=contents.accounts[0].identity;a.updatedAt=new Date(now+360000).toISOString();
  const f=forecastUsage([a],contents.accounts,now+360000);
- check('F2 retain the first 10% use at offset '+n,f.rate>0 && Math.abs(contents.accounts[0].intervals.reduce((s,i)=>s+i.consumedPercent,0)-10)<1e-8);
+ check('F2 retain the first 10% use at offset '+n,Math.abs(f.rate-.1*1440/426)<1e-8 && Math.abs(f.days-2.6625)<1e-8 &&
+   Math.abs(contents.accounts[0].intervals.reduce((s,i)=>s+i.consumedPercent,0)-10)<1e-8);
  console.log('First use, clock shift seconds',n, JSON.stringify({hours:f.hours,rate:f.rate,status:f.status,days:f.days}));
 }
 const verified=(m,r,t)=>{verifySchedule(m,r,t);replay(m,t.steps,r,t.days);};
@@ -59,6 +60,7 @@ for(const plus of [true,false]){
  const t=plus?3/24:8655/D;const days=t+(plus?2.5:1);
  const alt={days,redemptions:1,steps:[{id:'a',spendingId:'a',action:'use',day:0,until:t},{id:'a',spendingId:'a',action:'redeem',day:t,until:days}]};
  verified(models,f.rate,alt);
+ assert.equal(p.next.action,f.first.action);assert.equal(p.next.id,f.first.id);
  check('S'+(plus?'1':'2')+' meets feasible lower bound',f.days+1e-8>=days);
  console.log('Deadline comparison',JSON.stringify({plan:a.plan,rate:f.rate,decision:p.next.action,actualHours:f.days*24,alternativeHours:days*24,redeemSeconds:t*D,actualResets:f.redemptions,limited:f.limitedSearch}));
 }

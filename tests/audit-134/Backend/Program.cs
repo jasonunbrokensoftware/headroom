@@ -17,10 +17,40 @@ internal static class Program {
     var checkAt=now.AddSeconds(600);
     var live=store.Read(account,checkAt);
     var disk=new UsageHistory(path).Read(account,checkAt);
-    if(live.Points.Last()!=disk.Points.Last() || disk.Intervals!.Sum(i=>i.ConsumedPercent)!=0) { Console.WriteLine($"FAIL F3 rollback then restart, delay {delay}s"); Environment.ExitCode=1; }
     var file=Path.Combine(path,"history",UsageHistory.Identity(account));
+    bool ok=live.Points.Last()==disk.Points.Last() && disk.Points.Last().Remaining==75 &&
+        disk.Intervals!.Sum(i=>i.ConsumedPercent)==0 && File.ReadLines(file+".quarantine.jsonl").Count()==1 &&
+        File.ReadLines(file+".jsonl").Count()==(delay<300?1:2);
+    Console.WriteLine($"{(ok?"PASS":"FAIL")} F3 rollback then restart, delay {delay}s");
+    if(!ok)Environment.ExitCode=1;
     Console.WriteLine(JsonSerializer.Serialize(new{delay,quarantined=File.ReadLines(file+".quarantine.jsonl").Count(),active=File.ReadLines(file+".jsonl").Count(),liveLeft=live.Points.Last().Remaining,restartLeft=disk.Points.Last().Remaining,restartConsumed=disk.Intervals?.Sum(i=>i.ConsumedPercent)}));
   }
+  const long week=604800;
+  UsageObservation SampleAt(int offset,double left,int start,int count=0) =>
+      new(s+offset,"prolite",U(left,s+week+start,count));
+  var prior=SampleAt(-60,100,-60);
+  var full=SampleAt(0,100,0);
+  var used=SampleAt(60,90,45);
+  void Evidence(string name,double expected,long from,long until,params UsageObservation[] rows){
+    var measured=UsageHistory.Intervals(rows,s+from,s+until).Sum(i=>i.ConsumedPercent);
+    bool ok=Math.Abs(measured-expected)<1e-8;
+    Console.WriteLine($"{(ok?"PASS":"FAIL")} F2 {name} expected {expected} observed {measured}");
+    if(!ok)Environment.ExitCode=1;
+  }
+  Evidence("first visible use",10,-60,60,prior,full,used);
+  Evidence("clipped first use",5,30,60,prior,full,used);
+  Evidence("gap boundary",10,0,600,prior,full,SampleAt(600,90,500));
+  Evidence("long gap",0,0,601,prior,full,SampleAt(601,90,500));
+  Evidence("no sliding evidence",0,0,60,full,used);
+  Evidence("fixed rounded balance",0,0,60,SampleAt(-60,100,0),full,used);
+  Evidence("future activation",0,0,60,prior,full,SampleAt(60,90,120));
+  Evidence("backward schedule",0,0,60,prior,full,SampleAt(60,90,-30));
+  Evidence("bank changed",0,0,60,prior,full,SampleAt(60,90,45,1));
+  Evidence("plan changed",0,0,60,prior,full,used with { Usage=used.Usage with { Quotas=[used.Usage.Quotas[0] with {Plan="pro"}] } });
+  Evidence("partial to partial",0,0,60,prior,SampleAt(0,95,0),used);
+  Evidence("old sliding evidence",0,0,60,SampleAt(-601,100,-601),full,used);
+  Evidence("future reading",0,0,59,prior,full,used);
+  Evidence("two successive declines",15,0,120,prior,full,used,SampleAt(120,85,45));
   foreach(var shifted in new[]{0,1,45,60}){
     var path=Path.Combine(root,"first-"+shifted);
     var store=new UsageHistory(path);

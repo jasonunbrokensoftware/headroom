@@ -229,6 +229,9 @@ Short-window future consumption, credits, and future earned resets are excluded.
 The faster-use comparison is a scenario, not a statistical confidence interval.
 See docs/usage-priority.txt and docs/logic-audit-resolution-1.2.6.md. The release
 gate is node tests/logic-gate.mjs --full and must pass before deployment.
+It includes headless browser checks. Set HEADROOM_PLAYWRIGHT_PATH to the
+Playwright package directory and HEADROOM_BROWSER to the Chromium or Edge
+executable if needed. A run without --full checks a development subset.
 
 Credential migration uses .NET cryptography and Bouncy Castle 2.6.2 for scrypt;
 its license is preserved in src/Headroom/BouncyCastle-LICENSE.txt and embedded
