@@ -111,12 +111,35 @@ function actions(accounts,time,rate,policy) {
   });
 }
 
-// The same timing choices apply when only one account can supply work in
-// a larger roster, including when it needs a reset to start.
+// A short window can qualify the first reset. Later credits may instead
+// require spending the replenished weekly allowance below the threshold.
 function timingPolicies(account) {
   if(!account?.resets.length)return [];
   if(!(account.shortEligibleUntil>0))return ['weekly'];
   return account.resets.length>1 ? ['window','successive','weekly'] : ['window','weekly'];
+}
+
+function* alternativeStarts(variant,rate,timed) {
+  if(!timed) {
+    yield {policy:'renew',first:null};
+    yield {policy:'renew-capacity',first:null};
+    return;
+  }
+  const choices=actions(variant,0,rate,'weekly');
+  // Keep the ordinary switching strategy, including the option to redeem
+  // immediately before planning subsequent credits.
+  const target=choices[0]?.a;
+  for(const policy of timingPolicies(target)) {
+    yield {policy,first:null};
+    if(usable(target,0) && redeemable(target,0))
+      yield {policy,first:{id:target.id,action:'redeem'}};
+  }
+  // The default choice may have no credits at all. Try each feasible
+  // starting action on each credited account, independent of roster order.
+  for(const {a,id,action} of choices) {
+    for(const policy of timingPolicies(a))
+      yield {policy,first:{id,action,followCredits:true}};
+  }
 }
 
 // Leave a minute to act, or half a shorter opportunity.
@@ -141,6 +164,7 @@ function redemptionPoint(a,time,rate,shortWindow) {
 
 function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=false,budget=null) {
   const accounts=clone(input), points=[], steps=[];
+  const focus=first?.followCredits ? accounts.find(a=>a.id===first.id) : null;
   let time=0,redemptions=0,waste=0,firstAction=null,redeemAt=null,redeemer=null;
   const record=()=>{if(trace) points.push({day:time,value:accounts.reduce((s,a)=>s+a.balance+a.capacity*a.resets.length,0)});};
   record();
@@ -166,8 +190,13 @@ function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=fa
       choices.sort((a,b)=>Number(start(b))-Number(start(a)));
     } else if(startClocks) choices.sort((a,b)=>Number(b.action==='use'&&b.a.pendingWindow)-Number(a.action==='use'&&a.a.pendingWindow));
     const scheduled=redeemAt!==null && time>=redeemAt-EPS;
+    // Compare doing the work on one credited account through its deadlines.
+    // Other accounts still refill and expire normally. A switch at an
+    // unrelated event must not cancel a planned redemption on this path.
+    const focused=focus?.resets.length && (choices.find(c=>c.a===focus && c.action==='use') ||
+      choices.find(c=>c.a===focus && c.action==='redeem'));
     const chosen=iteration===0 && first ? choices.find(c=>c.id===first.id && c.action===first.action) :
-      (scheduled && choices.find(c=>c.action==='redeem' && c.a===redeemer)) || choices[0];
+      (scheduled && choices.find(c=>c.action==='redeem' && c.a===redeemer)) || focused || choices[0];
     if(!chosen) {
       const recovery=Math.min(Infinity,...accounts.flatMap(a=>[a.next,a.balance>EPS?a.availableAt:Infinity]).filter(t=>t>time+EPS));
       return {days:time,recovery:finite(recovery)?recovery:null,redemptions,waste,first:firstAction,points,steps};
@@ -185,7 +214,7 @@ function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=fa
     // Normally reconsider other balances immediately. The renewal candidate
     // starts the newly restored clock with actual work on that account.
     let spending=a;
-    if(chosen.action==='redeem' && !renewalPolicy(policy)) {
+    if(chosen.action==='redeem' && !renewalPolicy(policy) && !(a===focus && a.resets.length)) {
       spending=actions(accounts,time,rate,'preserve').find(c=>c.action==='use')?.a || a;
     }
     const startingClock=startClocks && spending.pendingWindow;
@@ -316,26 +345,15 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null)
   // A longer early rollout must not prune previous lower-waste alternatives.
   let alternative=null;
   if(models.length>1 && models.some(a=>a.resets.length)) {
-    const spendable=models.filter(a=>usable(a,0));
     // Finish the existing renewal choices before trying precise deadlines.
     // A variant may omit some credits but always retains all the accounts.
-    alternatives: for(const timed of [false,true]) {
-      if(timed && spendable.length>1)break;
-      for(const variant of inventory.variants) {
-        if(!variant.some(a=>a.resets.length))continue;
-        // If work starts with a redemption, its account depends on the
-        // selected credit inventory. Also retain the option of redeeming
-        // a partial balance now before timing subsequent credits.
-        const target=timed ? actions(variant,0,dailyRate,'weekly')[0]?.a : null;
-        const policies=timed ? timingPolicies(target) : ['renew','renew-capacity'];
-        const starts=target && usable(target,0) && redeemable(target,0)
-          ? [null,{id:target.id,action:'redeem'}] : [null];
-        for(const policy of policies) for(const first of starts) {
-          const projected=rollout(variant,dailyRate,horizon,policy,first,false,!timed,rolloutBudget);
-          if(projected.days===null && rolloutBudget?.expired()){budgetLimited=true;break alternatives;}
-          if(projected.days!==null && better(projected,alternative?.projected))
-            alternative={variant,projected,policy,first,startClocks:!timed};
-        }
+    alternatives: for(const timed of [false,true]) for(const variant of inventory.variants) {
+      if(!variant.some(a=>a.resets.length))continue;
+      for(const {policy,first} of alternativeStarts(variant,dailyRate,timed)) {
+        const projected=rollout(variant,dailyRate,horizon,policy,first,false,!timed,rolloutBudget);
+        if(projected.days===null && rolloutBudget?.expired()){budgetLimited=true;break alternatives;}
+        if(projected.days!==null && better(projected,alternative?.projected))
+          alternative={variant,projected,policy,first,startClocks:!timed};
       }
     }
   }
