@@ -42,7 +42,12 @@ export function prepareUsage(accounts, nowMs) {
     const {resets,unknown} = fullResets(usage,now);
     const availableAt = Math.max(0,...short.filter(q => q.remaining <= 0).map(q =>
       finite(q.resetsAt) ? (q.resetsAt-now)/DAY : Infinity));
-    const usable = usage.ordinaryUsageAllowed===true && !depleted.length, redeemable = resets.length > 0 && quotas.some(q=>covered(q)&&q.remaining<80) && depleted.every(covered);
+    const qualifying=quotas.filter(q=>covered(q) && q.remaining<80);
+    const usable = usage.ordinaryUsageAllowed===true && !depleted.length, redeemable = resets.length > 0 && qualifying.length>0 && depleted.every(covered);
+    // Without a forecast, eligibility lasts until the last currently
+    // qualifying window refills. Keep unknown dates unknown.
+    const eligibleUntil=redeemable && qualifying.every(q=>finite(q.resetsAt))
+      ? Math.max(...qualifying.map(q=>q.resetsAt)) : null;
     const model = week && capacity ? {id:account.id,capacity,
       balance:Math.max(0,Math.min(100,week.remaining))/100*capacity,
       next:week.remaining===100 && week.windowState!=='anchored'?Infinity:finite(week.resetsAt)?(week.resetsAt-now)/DAY:Infinity, availableAt,
@@ -54,7 +59,7 @@ export function prepareUsage(accounts, nowMs) {
       shortEligibleUntil:Math.max(0,...short.filter(q=>covered(q)&&q.remaining<80).map(q=>finite(q.resetsAt)?(q.resetsAt-now)/DAY:EPS)),
       useDeadline:Math.min(Infinity,...short.filter(q=>q.remaining>0 && finite(q.resetsAt)).map(q=>(q.resetsAt-now)/DAY)),
       resets:covered(week)?resets.map(r=>r.expiresAt===null?Infinity:(r.expiresAt-now)/DAY):[]} : null;
-    entries.push({account,quotas,week,capacity,resets,unknown,usable,redeemable,model,shortWindows:short.length>0});
+    entries.push({account,quotas,week,capacity,resets,unknown,usable,redeemable,eligibleUntil,model,shortWindows:short.length>0});
   }
   return {selected,entries,excluded,pending:selected.filter(isAccountLoading).length};
 }

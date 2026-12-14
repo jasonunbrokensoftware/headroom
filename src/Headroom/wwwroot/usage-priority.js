@@ -29,11 +29,23 @@ export function recommendUsage(accounts,nowMs,dailyRate=null,forecast=null) {
       remaining:week?.remaining??null,nextWeekly,resetCount:resets.length,expiringCount:scheduled.length,
       kind:'available',deadline:null,startBy:null,atRisk:false,urgent:false,redeemAt:null};
     if(Number.isFinite(refill)) {row.kind='refill';row.deadline=refill;}
-    if(scheduledExpiry) {
+    if(action==='redeem') {
+      // The first planned action and the alternatives may have different
+      // deadlines. A later projected redemption is not an instruction now.
+      const step=plan?.first?.id===account.id ? scheduled[0] : null;
+      const expiry=step ? now+step.resetExpiresAt*DAY : resets[0]?.expiresAt;
+      const cutoff=step && Number.isFinite(step.redemptionDeadline)
+        ? now+step.redemptionDeadline*DAY : e.eligibleUntil;
+      row.creditExpiresAt=Number.isFinite(expiry)?expiry:null;
+      if(row.creditExpiresAt!=null && (cutoff==null || expiry<=cutoff)) {
+        row.kind='expiry';row.deadline=expiry;
+      }else if(cutoff!=null) {
+        row.kind=week?.remaining<80 && cutoff===nextWeekly?'refill':'eligibility';
+        row.deadline=cutoff;
+      }
+    }else if(scheduledExpiry) {
       if(now+scheduledExpiry.resetExpiresAt*DAY<refill){row.kind='expiry';row.deadline=now+scheduledExpiry.resetExpiresAt*DAY;}
       row.redeemAt=now+scheduledExpiry.day*DAY;
-    }else if(action==='redeem' && !plan && Number.isFinite(resets[0]?.expiresAt) && resets[0].expiresAt<refill) {
-      row.kind='expiry';row.deadline=resets[0].expiresAt;
     }
     row.reason=action==='redeem'?'Redeem one full reset in Codex, then refresh Headroom before choosing where to work.':
       scheduled.length?'The forecast uses this balance and later redeems a reset on this account.':
