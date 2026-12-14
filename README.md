@@ -68,7 +68,7 @@ Before building a release, run the independent logic gate with modern Node.js, t
 node tests/logic-gate.mjs --full
 ```
 
-The full gate runs the reference searches, production history fixtures, forecast and recommendation checks, and headless UI tests. Omitting `--full` runs a development subset. The [1.2.11 audit resolution](docs/logic-audit-resolution-1.2.11.md) covers the previous four findings. Forecast calculations run in a cancellable worker so the interface remains responsive. After publishing locally, run:
+The full gate runs the reference searches, production history fixtures, forecast and recommendation checks, and headless UI tests. Omitting `--full` runs a development subset. See the [regression baseline](docs/logic-regression-baseline.md) for the saved schedules and their acceptance criteria, and the [1.2.11 audit resolution](docs/logic-audit-resolution-1.2.11.md) for the previous four findings. Forecast calculations run in a cancellable worker so the interface remains responsive. After publishing locally, run:
 
 ```powershell
 node tests/ui.mjs

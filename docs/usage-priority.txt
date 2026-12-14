@@ -1,5 +1,5 @@
 HEADROOM USE NEXT AND FORECAST — SHARED SCHEDULING METHOD
-Version 1.2.6; reviewed December 11, 2026
+Scheduling and history review, December 13, 2026
 
 Objective and evidence
 Recommend the first action in a modeled strategy for uninterrupted usage over
@@ -29,6 +29,10 @@ intervals and compactly exposes them alongside the daily/chart data. It excludes
 gaps over ten minutes, unknown/invalid balances, future observations, and
 ambiguous refill, plan or reset-count transitions. Adjacent full-to-full readings
 with moving future reset estimates still count as monitored idle time.
+When two recent full readings establish a sliding seven-day estimate and
+the first decline starts a week inside the observed interval, that decline
+counts toward pace. A fixed full reading followed by a date jump alone is
+insufficient. Quarantine rewrites the active log even on a throttled poll.
 
 Combined pace intersects the selected accounts' actual coverage intervals. It
 sums their weighted declines during that shared time and divides by the same
@@ -61,6 +65,19 @@ expiry-aware and rescue strategies, including one-hour and five-minute leads,
 as well as different first actions. These leads are forecast scenarios, not
 an instruction to wait until the last possible instant to redeem.
 
+For one account the planner also compares waiting until shortly before
+short-window eligibility ends or a credit expires. The modeled lead is a
+minute or half a shorter opportunity. If the weekly balance must first drop
+below 80%, only the time strictly after that threshold qualifies. An already
+eligible credit in its last minute keeps the immediate redemption option.
+A free refill before the deadline triggers a new decision from the restored
+balance. This avoids spending a credit just to beat a free refill.
+
+The interface shows seconds for planned redemptions. A forecast that depends
+on a rollout redemption with less than a minute to spare carries a warning.
+The estimate assumes timely action and cannot guarantee eligibility or
+execution. Confirm the balance and deadline in Codex before redeeming.
+
 A bounded lookahead also explores future switches and redemptions at six-hour
 checkpoints, split by exact depletion, refill, restriction and expiry events.
 The earlier strategies remain feasible candidates. Each inventory subset has
@@ -82,6 +99,9 @@ history or scenario changes invalidate the result; a one-second countdown does
 not rerun the planner. Disconnection and failed or mismatched history withhold
 measured forecasts. Account responses and history revisions cannot overwrite
 newer state. The calculation has a time limit with an explicit retry state.
+While changed balances await matching history, the dashboard shows loading
+indicators in place of a recommendation or forecast. Cached results expire
+when any source reading enters or leaves the allowed freshness interval.
 
 Use next presents the winning first action. Later account rows are alternatives,
 not a promised fixed sequence. Expiration/deadline explanations refer to actual
@@ -108,9 +128,10 @@ comparison is a scenario, not a confidence interval.
 
 Run node tests/logic-gate.mjs --full before deployment. It includes the independent
 hourly-grid oracle, trace replay, added-inventory comparisons, normalization,
-pace and UI regressions, and the C# parser/history audit. See
-logic-audit-fresh-1.2.5.md for the fresh baseline and logic-audit-resolution-1.2.6.md
-for the corrections. Native/packaging and headless UI tests remain required.
+pace and UI regressions, headless browser checks and the C# parser/history
+audit. The 2,500 stored schedules in tests/audit-134 are minimum outcomes
+for the seeded inputs. See the development checks in README.md for setup.
+Native build and packaging checks are separate.
 
 Provider references reviewed December 11, 2026
 https://help.openai.com/en/articles/20001498-how-resets-work-in-codex
