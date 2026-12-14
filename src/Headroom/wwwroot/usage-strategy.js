@@ -98,11 +98,14 @@ function actions(accounts,time,rate,policy) {
 // When all work goes to one account we can project its qualifying windows
 // directly. Keep the existing schedules as alternatives, including preserving
 // the automatic refill. Leave a minute to act, or half a shorter opportunity.
-function redemptionPoint(a,time,rate) {
+function redemptionPoint(a,time,rate,shortWindow) {
   if(!a.resets.length || !usable(a,time) || a.resetAllowed===false)return null;
-  const close=Math.min(a.shortEligibleUntil??0,a.resets[0],a.next);
-  if(close<=time+EPS || close>=time+a.balance/rate)return null;
-  return close-Math.min(1/1440,(close-time)/2);
+  const close=Math.min(shortWindow ? a.shortEligibleUntil??0 : Infinity,a.resets[0],a.next);
+  const opening=shortWindow ? time : time+Math.max(0,a.balance-.8*a.capacity)/rate;
+  // Exactly 80% is ineligible. The actual action is checked again by
+  // redeemable() after spending, including when a refill intervenes.
+  if(close<=opening+EPS || close>=time+a.balance/rate)return null;
+  return close-Math.min(1/1440,(close-opening)/2);
 }
 
 function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=false,budget=null) {
@@ -153,11 +156,11 @@ function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=fa
     if(spending.pendingWindow) {spending.next=time+7;spending.pendingWindow=false;}
     if(startingClock && action.action==='use')action.startClock=true;
     const events=accounts.flatMap(b=>[b.next,b.availableAt,b.useDeadline??Infinity,...(policy==='none'?[]:b.resets)]);
-    if(policy==='window') {
+    if(policy==='window' || policy==='weekly') {
       // Keep the chosen instant across intermediate events. Recomputing the
       // midpoint on every step would push the decision past its deadline.
       if(redeemAt===null || scheduled || chosen.action==='redeem')
-        redeemAt=redemptionPoint(spending,time,rate);
+        redeemAt=redemptionPoint(spending,time,rate,policy==='window');
       if(redeemAt!==null)events.push(redeemAt);
     }
     if(policy==='expiry'||policy==='rescue'||policy==='last-chance') for(const b of accounts) if(b!==spending) events.push(expiryScore(b,time,rate));
@@ -234,6 +237,7 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null)
   candidates: for(const variant of inventory.variants) {
     const policies=variant.some(a=>a.resets.length)?['preserve','expiry','deadline','rescue','last-chance']:['none'];
     if(variant.length===1 && variant[0].resets.length && variant[0].shortEligibleUntil>0)policies.push('window');
+    if(variant.length===1 && variant[0].resets.length)policies.push('weekly');
     for(const policy of policies) {
       const all=actions(variant,0,dailyRate,policy);
       const limit=Math.max(1,Math.min(16,Math.floor(128/Math.max(1,models.length))));
