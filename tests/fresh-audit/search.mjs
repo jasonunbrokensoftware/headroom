@@ -18,4 +18,7 @@ for(let i=0;i<220;i++){
  if(i%25===0)console.log({attempted:i+1,completed,skipped,misses:misses.length});
 }
 await writeFile('.test-data/fresh-search-results.json',JSON.stringify({completed,skipped,misses},null,2));
-console.log({completed,skipped,misses:misses.length});process.exitCode=misses.length?1:0;
+console.log({completed,skipped,misses:misses.length});
+assert.equal(skipped,0,'A skipped reference case leaves the release unverified');
+assert.equal(completed,220);
+assert.equal(misses.length,0);
