@@ -95,9 +95,19 @@ function actions(accounts,time,rate,policy) {
   });
 }
 
+// When all work goes to one account we can project its qualifying windows
+// directly. Keep the existing schedules as alternatives, including preserving
+// the automatic refill. Leave a minute to act, or half a shorter opportunity.
+function redemptionPoint(a,time,rate) {
+  if(!a.resets.length || !usable(a,time) || a.resetAllowed===false)return null;
+  const close=Math.min(a.shortEligibleUntil??0,a.resets[0],a.next);
+  if(close<=time+EPS || close>=time+a.balance/rate)return null;
+  return close-Math.min(1/1440,(close-time)/2);
+}
+
 function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=false,budget=null) {
   const accounts=clone(input), points=[], steps=[];
-  let time=0,redemptions=0,waste=0,firstAction=null;
+  let time=0,redemptions=0,waste=0,firstAction=null,redeemAt=null;
   const record=()=>{if(trace) points.push({day:time,value:accounts.reduce((s,a)=>s+a.balance+a.capacity*a.resets.length,0)});};
   record();
   for(let iteration=0;iteration<10000 && time<horizon-EPS;iteration++) {
@@ -116,7 +126,9 @@ function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=fa
     // returning to balances with earlier deadlines. This is an additional
     // candidate policy, never a rule overriding the original schedules.
     if(startClocks) choices.sort((a,b)=>Number(b.action==='use'&&b.a.pendingWindow)-Number(a.action==='use'&&a.a.pendingWindow));
-    const chosen=iteration===0 && first ? choices.find(c=>c.id===first.id && c.action===first.action) : choices[0];
+    const scheduled=redeemAt!==null && time>=redeemAt-EPS;
+    const chosen=iteration===0 && first ? choices.find(c=>c.id===first.id && c.action===first.action) :
+      (scheduled && choices.find(c=>c.action==='redeem')) || choices[0];
     if(!chosen) {
       const recovery=Math.min(Infinity,...accounts.flatMap(a=>[a.next,a.balance>EPS?a.availableAt:Infinity]).filter(t=>t>time+EPS));
       return {days:time,recovery:finite(recovery)?recovery:null,redemptions,waste,first:firstAction,points,steps};
@@ -141,6 +153,13 @@ function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=fa
     if(spending.pendingWindow) {spending.next=time+7;spending.pendingWindow=false;}
     if(startingClock && action.action==='use')action.startClock=true;
     const events=accounts.flatMap(b=>[b.next,b.availableAt,b.useDeadline??Infinity,...(policy==='none'?[]:b.resets)]);
+    if(policy==='window') {
+      // Keep the chosen instant across intermediate events. Recomputing the
+      // midpoint on every step would push the decision past its deadline.
+      if(redeemAt===null || scheduled || chosen.action==='redeem')
+        redeemAt=redemptionPoint(spending,time,rate);
+      if(redeemAt!==null)events.push(redeemAt);
+    }
     if(policy==='expiry'||policy==='rescue'||policy==='last-chance') for(const b of accounts) if(b!==spending) events.push(expiryScore(b,time,rate));
     // Reconsider before expiration even while another account still has balance.
     // Also stop shortly below the manual-redemption threshold, rather than
@@ -214,6 +233,7 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null)
       (a.redemptions===b.redemptions && a.waste<b.waste-EPS)));
   candidates: for(const variant of inventory.variants) {
     const policies=variant.some(a=>a.resets.length)?['preserve','expiry','deadline','rescue','last-chance']:['none'];
+    if(variant.length===1 && variant[0].resets.length && variant[0].shortEligibleUntil>0)policies.push('window');
     for(const policy of policies) {
       const all=actions(variant,0,dailyRate,policy);
       const limit=Math.max(1,Math.min(16,Math.floor(128/Math.max(1,models.length))));
