@@ -7,12 +7,16 @@ import { recommendUsage } from './usage-priority.js';
 import { ForecastClient } from './forecast-client.js';
 
 let forecastClient=null;
+// Cached charts may stay visible while the next history revision is in flight.
+// No spending advice or forecast may combine it with a newer balance.
+const historyPending = app => !app.historyLoaded || (app.historyWanted && app.historyWanted!==app.historyRevision);
 const forecastKey = app => JSON.stringify([app.accounts.map(a=>[historyBinding(a),a.historyIdentity,a.plan,a.signedIn,a.error,a.updatedAt,a.usage]),app.historyRevision,app.historyAt,app.historyAccount,app.paceMultiplier,app.includeResets]);
 const unavailableForecast = (message,status='unavailable') => ({status,message,rate:null,days:null,points:[],steps:[],early:false});
 const validForecastCache = app => app.analysisResult && app.analysisKey===forecastKey(app) &&
   app.now>=app.analysisResult.now && app.now<app.analysisExpires;
 function shownForecast(app,kind) {
   if(app.connectionError||app.historyError||app.stopped)return unavailableForecast('Reconnect and refresh history for a current forecast.');
+  if(historyPending(app))return unavailableForecast('Reading usage history…','learning');
   if(app.analysisError)return unavailableForecast(app.analysisError);
   if(!validForecastCache(app))
     return unavailableForecast('Calculating the account strategy…','learning');
@@ -41,7 +45,7 @@ createApp({
   computed: { overview() { return summarizeUsage(this.accounts, this.now); },
     recommendation() {
       if (this.stopped || this.connectionError) return {status:'unavailable', next:null, order:[], excluded:[], warnings:[]};
-      if(!this.historyError && (!this.historyLoaded || this.analysisBusy))return {status:'loading',next:null,order:[],excluded:[],warnings:[]};
+      if(!this.historyError && (historyPending(this) || this.analysisBusy))return {status:'loading',next:null,order:[],excluded:[],warnings:[]};
       const forecast = !this.historyError && this.historyLoaded ? this.overviewForecast : null;
       return recommendUsage(this.accounts, this.now, forecast?.first ? forecast.rate : null, forecast);
     },
@@ -50,12 +54,12 @@ createApp({
     visibleAccounts() { const query=this.accountQuery.trim().toLowerCase(); return this.accounts.filter(a=>[a.email,a.workspace,this.planName(a.plan)].some(value=>value?.toLowerCase().includes(query))); },
     monitorLabel() { return this.stopped ? 'Monitoring stopped' : this.connectionError ? 'Disconnected' : !this.loaded ? 'Connecting…' : !this.accounts.length ? 'Ready to connect' : this.overview.fresh<this.overview.accounts ? 'Accounts need attention' : 'Monitoring'; },
     overviewForecast() { return shownForecast(this,'overview'); },
-    overviewForecastLoading() { return !this.historyError && !this.connectionError && ((!this.historyLoaded) || this.analysisBusy || this.accounts.some(isAccountLoading)); },
+    overviewForecastLoading() { return !this.historyError && !this.connectionError && (historyPending(this) || this.analysisBusy || this.accounts.some(isAccountLoading)); },
     overviewForecastReady() { return ['covered','shortage'].includes(this.overviewForecast.status); },
     accountColors() { return Object.fromEntries(this.accounts.map((account,index)=>[account.id,historyColor(index,this.currentTheme.chart)])); },
     totalsLoading() { return !this.loaded || this.overview.pending > 0; },
     historyAccounts() { return this.historyAccount === 'all' ? this.accounts : this.accounts.filter(a => a.id === this.historyAccount); },
-    forecastLoading() { return !this.historyError && !this.connectionError && (!this.historyLoaded || this.analysisBusy || this.historyAccounts.some(isAccountLoading)); },
+    forecastLoading() { return !this.historyError && !this.connectionError && (historyPending(this) || this.analysisBusy || this.historyAccounts.some(isAccountLoading)); },
     tokenHistoryLoading() { return this.historyAccounts.some(a => (a.busy || this.historyBusy) && !this.histories.find(h=>h.accountId===a.id)?.tokens?.updatedAt); },
     forecast() { return shownForecast(this,'detail'); },
     forecastReady() { return ['covered','shortage'].includes(this.forecast.status); },
@@ -74,7 +78,7 @@ createApp({
   methods: {
     async requestForecasts() {
       if(!forecastClient)return;
-      if(this.stopped || this.connectionError || this.historyError || !this.historyLoaded || this.accounts.some(isAccountLoading)) {
+      if(this.stopped || this.connectionError || this.historyError || historyPending(this) || this.accounts.some(isAccountLoading)) {
         this.analysisGeneration++;forecastClient.cancel();this.analysisResult=null;this.analysisKey='';this.analysisExpires=0;this.analysisStartedAt=0;this.analysisBusy=false;this.analysisPendingKey='';return;
       }
       const key=forecastKey(this);
@@ -85,7 +89,7 @@ createApp({
       const payload=JSON.parse(JSON.stringify({accounts:this.accounts,histories:this.histories,now:this.now,activity:{account:this.historyAccount,multiplier:Number(this.paceMultiplier),resets:this.includeResets}}));
       try {
         const result=await forecastClient.run(payload);
-        if(generation!==this.analysisGeneration || key!==forecastKey(this) || this.now<payload.now)return;
+        if(generation!==this.analysisGeneration || historyPending(this) || key!==forecastKey(this) || this.now<payload.now)return;
         const deadlines=this.accounts.flatMap(a=>[Date.parse(a.updatedAt)+90000,...(a.usage?.quotas||[]).map(q=>q.resetsAt*1000),...(a.usage?.resets||[]).map(r=>r.expiresAt*1000)]).filter(t=>Number.isFinite(t)&&t>payload.now);
         const firstEvents=[result.overview,result.detail].flatMap(f=>[f.steps?.[0]?.until,f.recovery]).filter(t=>Number.isFinite(t)&&t>0).map(t=>payload.now+t*86400000);
         this.analysisExpires=Math.min(payload.now+60000,...deadlines,...firstEvents);
@@ -120,7 +124,8 @@ createApp({
         if (!this.accounts.length) { this.activeView='overview'; this.accountQuery=''; }
         if (this.accountMenu && !this.accounts.some(a=>a.id===this.accountMenu)) this.accountMenu=null;
         if (this.historyAccount !== 'all' && !this.accounts.some(a=>a.id===this.historyAccount)) this.historyAccount='all';
-        const revision=JSON.stringify(this.accounts.map(a=>[historyBinding(a),a.historyIdentity,a.updatedAt,a.busy]));
+        const revision=JSON.stringify(this.accounts.map(a=>[historyBinding(a),a.historyIdentity,a.updatedAt,a.busy,a.plan,a.usage]));
+        if(revision!==this.historyWanted)this.historyError='';
         this.historyWanted=revision;
         if(revision!==this.historyRevision || !this.historyLoaded)this.loadHistory();
       }
@@ -140,7 +145,7 @@ createApp({
         this.now=Date.now();this.historyAt=this.now;
         this.historyRevision=revision;this.historyLoaded=true;this.historyError='';
       }
-      catch {this.historyError='History could not be loaded. Current account readings are still available.';}
+      catch {if(revision===this.historyWanted)this.historyError='History could not be loaded. Current account readings are still available.';}
       finally {
         this.historyBusy=false;
         if(!this.stopped && revision!==this.historyWanted)this.loadHistory();
