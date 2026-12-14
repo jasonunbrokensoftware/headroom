@@ -54,3 +54,24 @@ for (const shortCase of [true,false]) {
   failures+=missed.length;
 }
 assert.equal(failures,0);
+
+// The first two credits expire before a free refill on day two. The last one
+// can still be used after that refill. Spending an extra credit now cannot
+// extend the schedule past the day of the last redemption plus five days.
+const last=299041/D, rate=.1*.2;
+const original={id:'a',capacity:.1,balance:.081,next:2,availableAt:0,
+  shortEligibleUntil:30/D,useDeadline:30/D,resets:[4319/D,73102/D,last]};
+const at=last-60/D;
+const expected={days:at+5,redemptions:1,steps:[
+  {id:'a',spendingId:'a',action:'use',day:0,until:2},
+  {id:'a',spendingId:'a',action:'use',day:2,until:at},
+  {id:'a',spendingId:'a',action:'redeem',day:at,until:at+5}
+]};
+for(const schedule of [expected,planUsage([original],rate,14),planUsage([original],rate,30,true,computationBudget(1000))]) {
+  verifySchedule([original],rate,schedule);
+  replay([original],schedule.steps,rate,schedule.days);
+  assert.ok(schedule.days+1e-8>=expected.days);
+  assert.equal(schedule.steps[0].action,'use');
+  assert.equal(schedule.redemptions,1);
+}
+console.log('PASS preserve a free refill when a later reset gives equal runway with fewer redemptions');

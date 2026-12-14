@@ -100,7 +100,11 @@ function actions(accounts,time,rate,policy) {
 // the automatic refill. Leave a minute to act, or half a shorter opportunity.
 function redemptionPoint(a,time,rate,shortWindow) {
   if(!a.resets.length || !usable(a,time) || a.resetAllowed===false)return null;
-  const close=Math.min(shortWindow ? a.shortEligibleUntil??0 : Infinity,a.resets[0],a.next);
+  const close=Math.min(shortWindow ? a.shortEligibleUntil??0 : Infinity,a.resets[0]);
+  // A free refill is a new decision point. When it comes first, wait for
+  // it and recompute eligibility from the restored balance. It is not a
+  // deadline for spending a credit that will still be valid afterward.
+  if(a.next<=close+EPS)return null;
   const opening=shortWindow ? time : time+Math.max(0,a.balance-.8*a.capacity)/rate;
   // Exactly 80% is ineligible. The actual action is checked again by
   // redeemable() after spending, including when a refill intervenes.
