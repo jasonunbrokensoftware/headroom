@@ -75,6 +75,32 @@ try{
      (await snapshot(page)).choice==='Use next: p@example.test' &&
      await page.evaluate(()=>window.last.overview.days>=7379/1440-1e-8));
  });
+ await scenario([make('empty',0,6*D),two],[history('empty',0),pace],now,async page=>{
+   check('An exhausted account preserves the 122 h 59 min strategy',
+     (await snapshot(page)).choice==='Use next: p@example.test' &&
+     await page.evaluate(()=>window.last.overview.days>=7379/1440-1e-8));
+ });
+ const blocked=make('p',90,6*D,[D],'plus');
+ blocked.usage.ordinaryUsageAllowed=false;
+ blocked.usage.quotas.push({bucketId:'codex',windowMinutes:300,remaining:0,resetsAt:sec+75,plan:'plus'});
+ await scenario([blocked],[pace],now,async page=>{
+   const deadline=page.locator('.priority-deadline');
+   check('Show the 75-second eligibility window and label the later credit expiry separately',
+     (await snapshot(page)).choice==='Reset next: p@example.test' &&
+     /Eligibility ends in\s*1m 15s/.test(await deadline.innerText()) &&
+     /Credit expires in\s*1d/.test(await page.locator('.priority-panel').innerText()));
+   await page.locator('.priority-details summary').click();
+   check('Account order uses the same deadline',/Eligibility ends\s*1m 15s/.test(await page.locator('.priority-order').innerText()));
+   for(const [advance,label] of [[15,'1m'],[16,'59s'],[46,'29s']]) {
+     await page.evaluate(t=>window.auditTime=t,now+advance*1000);
+     await page.waitForTimeout(1200);
+     check('Live eligibility countdown at '+label,await deadline.locator('strong').innerText()===label &&
+       /less than a minute/.test(await page.locator('.runway-caption').innerText())===(advance>15));
+   }
+   await page.evaluate(t=>window.auditTime=t,now+75000);
+   await page.locator('.priority-empty').waitFor({timeout:5000});
+   check('No redemption at the eligibility cutoff',await deadline.count()===0);
+ });
  await scenario([make('a',90,6*D,[8670]),make('b',50,6*D)],[history('a',25),history('b',0)],now,async page=>{
    check('C multi-account forecast warns of narrow redemption',
      /less than a minute/.test(await page.locator('.runway-caption').innerText()));

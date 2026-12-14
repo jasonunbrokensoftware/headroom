@@ -8,6 +8,7 @@ if(browser&&!process.env.HEADROOM_PLAYWRIGHT_PATH)throw Error('Set HEADROOM_PLAY
 if(process.env.HEADROOM_AUDIT_PART!==undefined)throw Error('Run the gate without HEADROOM_AUDIT_PART so all seeded cases are checked.');
 if(full)for(const test of ['fresh-audit/search','recheck-audit/search'])run(process.execPath,['tests/'+test+'.mjs']);
 run(process.execPath,['tests/reset-scheduling.mjs']);
+run(process.execPath,['tests/reset-opportunities.mjs']);
 run(process.execPath,['tests/renewal-boundaries.mjs']);
 for(const test of ['clock-start','clock-audit','identity-regressions','verification-129','audit-128/checks','audit-128/schedules','audit-129/checks','audit-129/schedules','audit-130/checks','audit-130/plan-overlap','audit-130/schedules','audit-131/accounting','audit-131/ui-time','audit-131/recommendation','audit-131/schedules','audit-132/boundaries','audit-132/schedules','audit-132/display','audit-133/checks','totals','history','strategy','priority','logic-audit','audit-regressions','fresh-data-regressions','forecast-worker','ui','fresh-audit/checks','fresh-audit/ledger-samples','recheck-audit/ui-state','recheck-audit/quality','verification-127'])run(process.execPath,[`tests/${test}.mjs`]);
 const rid=process.platform==='win32'?'win-x64':process.platform==='linux'?'linux-x64':null;
