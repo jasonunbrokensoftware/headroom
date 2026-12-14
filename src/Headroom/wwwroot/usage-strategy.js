@@ -106,9 +106,15 @@ function actions(accounts,time,rate,policy) {
   });
 }
 
-// When all work goes to one account we can project its qualifying windows
-// directly. Keep the existing schedules as alternatives, including preserving
-// the automatic refill. Leave a minute to act, or half a shorter opportunity.
+// The same timing choices apply when only one balance is spendable in a
+// larger roster. Empty or blocked accounts still participate in every event.
+function timingPolicies(account) {
+  if(!account?.resets.length)return [];
+  if(!(account.shortEligibleUntil>0))return ['weekly'];
+  return account.resets.length>1 ? ['window','successive','weekly'] : ['window','weekly'];
+}
+
+// Leave a minute to act, or half a shorter opportunity.
 function redemptionPoint(a,time,rate,shortWindow) {
   if(!a.resets.length || !usable(a,time) || a.resetAllowed===false)return null;
   // Don't defer an already usable credit into its final polling interval.
@@ -122,13 +128,15 @@ function redemptionPoint(a,time,rate,shortWindow) {
   const opening=shortWindow ? time : time+Math.max(0,a.balance-.8*a.capacity)/rate;
   // Exactly 80% is ineligible. The actual action is checked again by
   // redeemable() after spending, including when a refill intervenes.
-  if(close<=opening+EPS || close>=time+a.balance/rate)return null;
+  // At exact depletion the credit has already expired. Only a strictly
+  // later deadline lets us drain the full balance before redeeming.
+  if(close<=opening+EPS || close>time+a.balance/rate+EPS)return null;
   return close-Math.min(1/1440,(close-opening)/2);
 }
 
 function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=false,budget=null) {
   const accounts=clone(input), points=[], steps=[];
-  let time=0,redemptions=0,waste=0,firstAction=null,redeemAt=null;
+  let time=0,redemptions=0,waste=0,firstAction=null,redeemAt=null,redeemer=null;
   const record=()=>{if(trace) points.push({day:time,value:accounts.reduce((s,a)=>s+a.balance+a.capacity*a.resets.length,0)});};
   record();
   for(let iteration=0;iteration<10000 && time<horizon-EPS;iteration++) {
@@ -154,7 +162,7 @@ function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=fa
     } else if(startClocks) choices.sort((a,b)=>Number(b.action==='use'&&b.a.pendingWindow)-Number(a.action==='use'&&a.a.pendingWindow));
     const scheduled=redeemAt!==null && time>=redeemAt-EPS;
     const chosen=iteration===0 && first ? choices.find(c=>c.id===first.id && c.action===first.action) :
-      (scheduled && choices.find(c=>c.action==='redeem')) || choices[0];
+      (scheduled && choices.find(c=>c.action==='redeem' && c.a===redeemer)) || choices[0];
     if(!chosen) {
       const recovery=Math.min(Infinity,...accounts.flatMap(a=>[a.next,a.balance>EPS?a.availableAt:Infinity]).filter(t=>t>time+EPS));
       return {days:time,recovery:finite(recovery)?recovery:null,redemptions,waste,first:firstAction,points,steps};
@@ -182,10 +190,12 @@ function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=fa
     if(policy==='window' || policy==='weekly' || policy==='successive') {
       // Keep the chosen instant across intermediate events. Recomputing the
       // midpoint on every step would push the decision past its deadline.
-      if(redeemAt===null || scheduled || chosen.action==='redeem') {
-        // A redemption clears short-window eligibility. Later credits can
-        // still qualify from newly consumed weekly allowance.
-        redeemAt=redemptionPoint(spending,time,rate,policy==='window' || (policy==='successive' && redemptions===0));
+      // A switch interrupts the assumed spending. Recompute for the new
+      // account and never apply another account's target time to its credit.
+      if(redeemAt===null || scheduled || chosen.action==='redeem' || redeemer!==spending) {
+        redeemer=spending;
+        const short=policy==='window' || (policy==='successive' && redemptions===0);
+        redeemAt=redemptionPoint(spending,time,rate,short);
       }
       if(redeemAt!==null)events.push(redeemAt);
     }
@@ -281,11 +291,7 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null)
       (a.redemptions===b.redemptions && a.waste<b.waste-EPS)));
   candidates: for(const variant of inventory.variants) {
     const policies=variant.some(a=>a.resets.length)?['preserve','expiry','deadline','rescue','last-chance']:['none'];
-    if(variant.length===1 && variant[0].resets.length && variant[0].shortEligibleUntil>0) {
-      policies.push('window');
-      if(variant[0].resets.length>1)policies.push('successive');
-    }
-    if(variant.length===1 && variant[0].resets.length)policies.push('weekly');
+    if(variant.length===1)policies.push(...timingPolicies(variant[0]));
     for(const policy of policies) {
       const all=actions(variant,0,dailyRate,policy);
       const limit=Math.max(1,Math.min(16,Math.floor(128/Math.max(1,models.length))));
@@ -303,14 +309,23 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null)
   const ceiling=runwayUpperBound(models,dailyRate,horizon);
   // Keep these candidates separate from the search bounds and ordering.
   // A longer early rollout must not prune previous lower-waste alternatives.
-  let renewal=null;
+  let alternative=null;
   if(models.length>1 && models.some(a=>a.resets.length)) {
-    renewals: for(const variant of inventory.variants) {
-      if(!variant.some(a=>a.resets.length))continue;
-      for(const policy of ['renew','renew-capacity']) {
-        const projected=rollout(variant,dailyRate,horizon,policy,null,false,true,rolloutBudget);
-        if(projected.days===null && rolloutBudget?.expired()){budgetLimited=true;break renewals;}
-        if(projected.days!==null && better(projected,renewal?.projected))renewal={variant,projected,policy};
+    const spendable=models.filter(a=>usable(a,0));
+    const only=spendable.length===1 ? models.indexOf(spendable[0]) : -1;
+    // Finish the existing renewal choices before trying precise deadlines.
+    // A variant may omit some credits but always retains all the accounts.
+    alternatives: for(const timed of [false,true]) {
+      if(timed && only<0)break;
+      for(const variant of inventory.variants) {
+        if(!variant.some(a=>a.resets.length))continue;
+        const policies=timed ? timingPolicies(variant[only]) : ['renew','renew-capacity'];
+        for(const policy of policies) {
+          const projected=rollout(variant,dailyRate,horizon,policy,null,false,!timed,rolloutBudget);
+          if(projected.days===null && rolloutBudget?.expired()){budgetLimited=true;break alternatives;}
+          if(projected.days!==null && better(projected,alternative?.projected))
+            alternative={variant,projected,policy,startClocks:!timed};
+        }
       }
     }
   }
@@ -373,9 +388,9 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null)
     }
     result.limitedSearch ||= limited;result.searchLimited=limited;result.searchStates=visited;result.searchGridHours=6;
   }
-  if(renewal && better(renewal.projected,result)) {
-    const {variant,policy}=renewal;
-    result={...result,...rollout(variant,dailyRate,horizon,policy,null,true,true),strategy:policy,
+  if(alternative && better(alternative.projected,result)) {
+    const {variant,policy,startClocks}=alternative;
+    result={...result,...rollout(variant,dailyRate,horizon,policy,null,true,startClocks),strategy:policy,
       ignoredResets:models.reduce((s,a,i)=>s+a.resets.length-variant[i].resets.length,0)};
   }
   result.budgetLimited=!!budget && (budgetLimited || budget.expired());
