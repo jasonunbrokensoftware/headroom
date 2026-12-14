@@ -3,6 +3,7 @@ import {D} from './fixture.mjs';
 import {planUsage,computationBudget} from '../../src/Headroom/wwwroot/usage-strategy.js';
 import {verifySchedule} from '../audit-schedule-verifier.mjs';
 import {replay} from '../fresh-audit/ledger.mjs';
+import './baseline.mjs';
 
 // Independent one-credit reference. Use integer seconds of work, with the free
 // refill later than either possible depletion. Scan each possible redemption
