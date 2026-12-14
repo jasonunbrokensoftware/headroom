@@ -301,6 +301,17 @@ internal sealed class UsageHistory(string directory)
                 errors.Count > 0 ? string.Join(" ", errors) : null, intervals);
         }
     }
+    private static bool MovingFullWindow(UsageObservation? previous, long now, Quota week, string? plan, int? resets)
+    {
+        var priorWeek = Weekly(previous?.Usage);
+        return previous is not null && now > previous.At && now - previous.At <= 600 &&
+            priorWeek is { Remaining: 100, ResetsAt: long priorReset } &&
+            week is { Remaining: 100, ResetsAt: long current } &&
+            priorReset > previous.At && current > now && current > priorReset &&
+            Math.Abs((current - priorReset) - (now - previous.At)) <= 5 &&
+            (priorWeek.Plan ?? previous.Plan) == (week.Plan ?? plan) && previous.Usage.ResetCount == resets;
+    }
+
     public Usage WithWindowState(AccountConfig account, Usage usage, DateTimeOffset? observedAt = null)
     {
         lock (sync)
@@ -316,12 +327,7 @@ internal sealed class UsageHistory(string directory)
                 // first request whose consumption still rounds to zero percent.
                 // A date jump alone is not evidence of a sliding unused period.
                 var previous = observations.LastOrDefault(p => p.At < now && now - p.At <= 600);
-                var priorWeek = Weekly(previous?.Usage);
-                bool moving = previous is not null && priorWeek is { Remaining: 100, ResetsAt: long priorReset } &&
-                    week.ResetsAt is long current && priorReset > previous.At && current > now && current > priorReset &&
-                    Math.Abs((current - priorReset) - (now - previous.At)) <= 5 &&
-                    (priorWeek.Plan ?? previous.Plan) == (week.Plan ?? account.Plan) &&
-                    previous.Usage.ResetCount == usage.ResetCount;
+                bool moving = MovingFullWindow(previous, now, week, account.Plan, usage.ResetCount);
                 state = moving ? "pending" : "unknown";
             }
             return usage with { Quotas = usage.Quotas.Select(q => q == week ? q with { WindowState = state } : q).ToList() };
@@ -348,7 +354,16 @@ internal sealed class UsageHistory(string directory)
             bool idleFullWindow = start == 100 && end == 100 &&
                 a.ResetsAt is long beforeReset && beforeReset > before.At &&
                 b.ResetsAt is long afterReset && afterReset > after.At;
-            if (!sameWindow && !idleFullWindow) continue;
+            // Before first use the seven-day estimate can slide at each poll.
+            // Require that movement immediately before the drop and a new
+            // weekly start inside this observed pair. No future sample needed.
+            const long week = 7 * 86400;
+            bool firstUse = i >= 2 && start == 100 && end < 100 &&
+                a.ResetsAt is long estimate && b.ResetsAt is long anchored && anchored > estimate &&
+                estimate >= before.At + week - 5 && estimate <= before.At + week + 5 &&
+                anchored >= before.At + week && anchored <= after.At + week &&
+                MovingFullWindow(points[i - 2], before.At, a, before.Plan, before.Usage.ResetCount);
+            if (!sameWindow && !idleFullWindow && !firstUse) continue;
             long begin = Math.Max(since, before.At);
             double used = (start - end) * (after.At - begin) / (after.At - before.At);
             var interval = new ObservedInterval(begin, after.At, plan, used);
