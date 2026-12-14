@@ -26,6 +26,7 @@ internal sealed class UsageHistory(string directory)
         public string? Error;
         public string? IntegrityWarning;
         public List<string> RejectedLines = [];
+        public bool RewriteRequired;
         public long LastCompacted;
         public DateTimeOffset LastTokenAttempt;
     }
@@ -198,19 +199,25 @@ internal sealed class UsageHistory(string directory)
             {
                 File.AppendAllLines(FileFor(key, ".quarantine.jsonl"), entry.RejectedLines);
                 entry.RejectedLines.Clear();
-                entry.LastCompacted = 0;
+                entry.RewriteRequired = true;
             }
             if (entry.LastCompacted > now) entry.LastCompacted = 0;
             var previous = entry.Observations.LastOrDefault();
-            if (previous is not null && now - previous.At < 60) return;
-            if (previous is not null && now - previous.At < 300 && previous.Plan == account.Plan &&
+            bool unchanged = previous is not null && now - previous.At < 300 && previous.Plan == account.Plan &&
                 previous.Usage.ResetCount == usage.ResetCount && previous.Usage.CreditBalance == usage.CreditBalance &&
                 previous.Usage.OrdinaryUsageAllowed == usage.OrdinaryUsageAllowed && previous.Usage.Quotas.SequenceEqual(usage.Quotas) &&
-                (previous.Usage.Resets ?? []).SequenceEqual(usage.Resets ?? [])) return;
-            var observation = new UsageObservation(now, account.Plan, usage);
-            File.AppendAllText(FileFor(key, ".jsonl"), JsonSerializer.Serialize(observation, AppJson.Default.UsageObservation) + "\n");
-            entry.Observations.Add(observation);
-            if (now - entry.LastCompacted >= 86400)
+                (previous.Usage.Resets ?? []).SequenceEqual(usage.Resets ?? []);
+            bool sample = previous is null || now - previous.At >= 60 && !unchanged;
+            // Throttle new samples only. A quarantine must reach the active
+            // file even on an unchanged poll. Retry a failed rewrite next time.
+            if (sample)
+            {
+                var observation = new UsageObservation(now, account.Plan, usage);
+                if (!entry.RewriteRequired)
+                    File.AppendAllText(FileFor(key, ".jsonl"), JsonSerializer.Serialize(observation, AppJson.Default.UsageObservation) + "\n");
+                entry.Observations.Add(observation);
+            }
+            if (entry.RewriteRequired || sample && now - entry.LastCompacted >= 86400)
             {
                 // Keep 90 days; the append log makes each normal refresh a small write.
                 entry.Observations.RemoveAll(p => p.At < now - 90 * 86400);
@@ -218,6 +225,7 @@ internal sealed class UsageHistory(string directory)
                 File.WriteAllLines(temporary, entry.Observations.Select(p => JsonSerializer.Serialize(p, AppJson.Default.UsageObservation)));
                 File.Move(temporary, FileFor(key, ".jsonl"), true);
                 entry.LastCompacted = now;
+                entry.RewriteRequired = false;
             }
         }
     }
