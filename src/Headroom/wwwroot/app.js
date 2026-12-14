@@ -257,6 +257,12 @@ createApp({
       const hours = Math.floor(left / 3600); left %= 3600;
       return (days ? `${days}d ` : '') + [hours, Math.floor(left / 60), left % 60].map(n => String(n).padStart(2, '0')).join(':');
     },
+    resetTiming(seconds) {
+      const total=Math.floor(seconds-this.now/1000);
+      if(total<=0)return 'under a second';
+      const hours=Math.floor(total/3600), minutes=Math.floor(total/60)%60;
+      return (hours ? hours+'h ' : '')+(minutes || hours ? minutes+'m ' : '')+(total%60)+'s';
+    },
     timeLeft(seconds) {
       if(seconds==null) return 'Time unknown';
       const minutes=Math.ceil((seconds-this.now/1000)/60);

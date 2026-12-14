@@ -55,10 +55,16 @@ try{
  });
  const plus=make('p',4,5*D,[],'plus');
  await scenario([plus],[{...history('p',15),intervals:[{...history('p',15).intervals[0],plan:'plus'}]}],now,async page=>{result.plus=await snapshot(page);});
+ await scenario([make('n',90,6*D,[8670])],[history('n',25)],now,async page=>{
+   result.narrow={...await snapshot(page),caption:await page.locator('.runway-caption').innerText(),
+     timing:await page.locator('.priority-details p').first().textContent()};
+ });
  await scenario([a],[fresh[0]],now+90000,async page=>{result.at90=await snapshot(page);await page.evaluate(t=>window.auditTime=t,now+100000);await page.waitForTimeout(1250);result.at100=await snapshot(page);});
  console.log(JSON.stringify(result,null,2));
  check('control: the final pace and recommendation agree',Math.abs(result.afterDrop.pace-.2)<1e-8 && result.afterDrop.choice==='Use next: one@example.test');
  check('F1 no reset advice or mixed forecast while the current history is pending',result.loading && !result.duringDrop.choice.includes('@') && !result.duringDrop.runway);
  check('F4 expired balance cannot retain a visible forecast',result.at100.capacity==='Unavailable' && !result.at100.runway);
  check('F5 nonzero Plus capacity stays visibly positive',result.plus.capacity==='0.004');
+ check('S2 disclose tight timing and avoid rounding past expiry',result.narrow.choice==='Use next: n@example.test' &&
+   /less than a minute/.test(result.narrow.caption) && /2h 24m 15s/.test(result.narrow.timing));
 }finally{await browser.close();server.closeAllConnections();server.close();}

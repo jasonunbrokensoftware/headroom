@@ -162,7 +162,8 @@ export function forecastUsage(accounts, histories, now, multiplier = 1, useReset
   forecast.limitedSearch ||= faster.limitedSearch;
   forecast.budgetLimited ||= faster.budgetLimited;
   return {...base,...forecast,fasterDays:faster.days,status:forecast.days===null?'unavailable':forecast.days>=30?'covered':'shortage',
-    message:forecast.limitedSearch?'Limited strategy search at this pace':forecast.days>=30?'No weekly shortage projected within 30 days':'Estimated first interruption at this pace'};
+    message:forecast.steps.some(step=>step.tightTiming)?'This estimate relies on a reset with less than a minute to spare.':
+      forecast.limitedSearch?'Limited strategy search at this pace':forecast.days>=30?'No weekly shortage projected within 30 days':'Estimated first interruption at this pace'};
 }
 
 // Treat local chart data as untrusted even after backend normalization.

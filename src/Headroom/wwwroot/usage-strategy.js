@@ -139,6 +139,9 @@ function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=fa
     const a=chosen.a, action={id:a.id,action:chosen.action,day:time};
     firstAction??=action;
     if(chosen.action==='redeem') {
+      const deadline=Math.min(a.resets[0],a.balance>=.8*a.capacity-EPS && a.availableAt<=time+EPS
+        ? a.shortEligibleUntil??Infinity : Infinity);
+      if(deadline-time < 1/1440-EPS)action.tightTiming=true;
       action.displaced=a.balance<a.capacity-EPS?a.next:null;
       action.previousBalance=a.balance;
       action.resetExpiresAt=a.resets[0];
