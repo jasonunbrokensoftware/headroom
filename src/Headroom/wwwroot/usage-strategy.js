@@ -82,6 +82,12 @@ function actions(accounts,time,rate,policy) {
   return choices.sort((x,y)=>{
     const key = c => {
       const a=c.a, expiry=expiryScore(a,time,rate), deadline=Math.min(a.next,a.useDeadline??Infinity);
+      // Compare draining a credited balance in time for its next expiry,
+      // then starting the replacement clock while other balances are usable.
+      if(policy==='renew' && a.resets.length && a.resetAllowed!==false) {
+        if(c.action==='use')return [0,Math.min(deadline,a.resets[0]-a.balance/rate),0,a.id];
+        if(a.balance<=EPS && a.resets[0]<a.next)return [-1,a.resets[0],0,a.id];
+      }
       if (c.action==='use') return [0,policy==='expiry'||policy==='rescue'||policy==='last-chance'?Math.min(deadline,expiry):deadline,0,a.id];
       // Rescue is a candidate, never an unconditional final-hour override. The
       // complete rollout must beat preserving ordinary allowance/free refills.
@@ -135,7 +141,12 @@ function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=fa
     // A short real piece of work can start a full allowance's clock before
     // returning to balances with earlier deadlines. This is an additional
     // candidate policy, never a rule overriding the original schedules.
-    if(startClocks) choices.sort((a,b)=>Number(b.action==='use'&&b.a.pendingWindow)-Number(a.action==='use'&&a.a.pendingWindow));
+    if(startClocks && policy==='renew') {
+      // A reset will replace a credited account's clock. In this candidate,
+      // start the other clocks first and let the credit deadlines order work.
+      const start = c => c.action==='use' && !!c.a.pendingWindow && !c.a.resets.length;
+      choices.sort((a,b)=>Number(start(b))-Number(start(a)));
+    } else if(startClocks) choices.sort((a,b)=>Number(b.action==='use'&&b.a.pendingWindow)-Number(a.action==='use'&&a.a.pendingWindow));
     const scheduled=redeemAt!==null && time>=redeemAt-EPS;
     const chosen=iteration===0 && first ? choices.find(c=>c.id===first.id && c.action===first.action) :
       (scheduled && choices.find(c=>c.action==='redeem')) || choices[0];
@@ -156,10 +167,10 @@ function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=fa
       if(a.balance<a.capacity-EPS) {waste+=a.balance;a.balance=a.capacity;a.pendingWindow=true;a.next=Infinity;}
       a.availableAt=time;a.shortEligibleUntil=0;
     }
-    // Reconsider immediately after redemption: another balance may refill sooner.
-    // The first action is still redemption; no fabricated usage is needed to bank it.
+    // Normally reconsider other balances immediately. The renewal candidate
+    // starts the newly restored clock with actual work on that account.
     let spending=a;
-    if(chosen.action==='redeem') {
+    if(chosen.action==='redeem' && policy!=='renew') {
       spending=actions(accounts,time,rate,'preserve').find(c=>c.action==='use')?.a || a;
     }
     const startingClock=startClocks && spending.pendingWindow;
@@ -263,6 +274,18 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null)
   let result={...rollout(best.variant,dailyRate,horizon,best.policy,best.first,true,best.startClocks),strategy:best.policy,
     limitedSearch:inventory.limited,ignoredResets:models.reduce((s,a)=>s+a.resets.length,0)-best.variant.reduce((s,a)=>s+a.resets.length,0)};
   const ceiling=runwayUpperBound(models,dailyRate,horizon);
+  // Keep these candidates separate from the search bounds and ordering.
+  // A longer early rollout must not prune previous lower-waste alternatives.
+  let renewal=null;
+  if(models.length>1 && models.some(a=>a.resets.length)) {
+    for(const variant of inventory.variants) {
+      if(!variant.some(a=>a.resets.length))continue;
+      if(rolloutBudget?.expired()){budgetLimited=true;break;}
+      const projected=rollout(variant,dailyRate,horizon,'renew',null,false,true,rolloutBudget);
+      if(projected.days===null && rolloutBudget?.expired()){budgetLimited=true;break;}
+      if(projected.days!==null && better(projected,renewal?.projected))renewal={variant,projected};
+    }
+  }
   if(models.length>1 && result.days<ceiling-EPS) {
     let limited=false,visited=0;
     // Each variant gets a deterministic budget based only on its own complexity.
@@ -321,6 +344,11 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null)
       if(result.days>=ceiling-EPS)break;
     }
     result.limitedSearch ||= limited;result.searchLimited=limited;result.searchStates=visited;result.searchGridHours=6;
+  }
+  if(renewal && better(renewal.projected,result)) {
+    const {variant}=renewal;
+    result={...result,...rollout(variant,dailyRate,horizon,'renew',null,true,true),strategy:'renew',
+      ignoredResets:models.reduce((s,a,i)=>s+a.resets.length-variant[i].resets.length,0)};
   }
   result.budgetLimited=!!budget && (budgetLimited || budget.expired());
   result.limitedSearch ||= result.budgetLimited;
