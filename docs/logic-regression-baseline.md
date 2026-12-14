@@ -58,6 +58,17 @@ The [renewal boundary checks](../tests/renewal-boundaries.mjs) vary pace, accoun
 
 The [browser checks](../tests/audit-134/browser.mjs) require the overview and account order to agree on the 75-second eligibility cutoff even though the credit expires in a day. They check the warning at 60, 59 and 29 seconds and the removal of expired advice. The model tests also cover missing expiry dates, ties, the 80% threshold, and recommendations before pace is known.
 
+## Multiple usable accounts
+
+The [multi-account deadline checks](../tests/multi-account-deadlines.mjs) construct feasible work schedules directly from the balances and deadlines. Both independent ledgers replay the reference and the selected strategy. They cover 72 weekly-refill combinations and 150 successive-credit combinations. The two examples below also run in both account orders, with and without a calculation budget, and through the [rendered interface](../tests/audit-134/browser.mjs).
+
+| Scenario | Preview.3 | Minimum verified schedule |
+| --- | --- | --- |
+| A has 50% and a credit that expires at minute 240. B has 5% and refills at minute 1,749. A full allowance lasts one day. | Redeem at minute 235. Work stops at minute 1,747. | Redeem at minute 239. Use B to reach its free refill. Reach at least minute 3,189. |
+| A has 90% weekly, short eligibility for four hours, and credits expiring at hours 6 and 65. B has 1%. A full allowance lasts 60 hours. | Redeem immediately. Work stops at minute 7,236. | Use A before redeeming at minute 239. Account for both credits and B's 36 minutes. Reach at least minute 7,475. |
+
+The older candidate strategies remain available. The additional timing comparisons use the same priority order of longest duration, fewest resets and least discarded capacity.
+
 ## Running the checks
 
 From the repository root, use `node tests/logic-gate.mjs --full` with the [development prerequisites](../README.md#development-checks). The full gate requires the rendered checks. Partial worker partitions and skipped independent reference cases fail the gate.

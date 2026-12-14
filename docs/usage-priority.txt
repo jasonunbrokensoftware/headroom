@@ -65,13 +65,16 @@ expiry-aware and rescue strategies, including one-hour and five-minute leads,
 as well as different first actions. These leads are forecast scenarios, not
 an instruction to wait until the last possible instant to redeem.
 
-When only one account can supply work, the planner also compares waiting
-until shortly before short-window eligibility ends or a credit expires.
-This includes an account that needs a reset before it can supply work.
-Other accounts stay in the simulation so a refill can make them available
-later. Switching accounts recalculates the redemption time for the new
-account. A credit that expires exactly at depletion must be redeemed
-earlier to contribute. The modeled lead is a
+For each credited account that can supply work now or after a reset,
+the planner compares staying on that account through its reset deadlines
+with switching accounts normally. A second usable balance can cover the
+last few minutes before a free refill. Every account stays in the simulation,
+including during a sequence of redemptions. The planner can switch back to
+the other balances after the last redemption. Switching accounts recalculates
+the redemption time for the new account.
+
+A credit that expires exactly at depletion must be redeemed earlier to
+contribute. The modeled lead is a
 minute or half a shorter opportunity. If the weekly balance must first drop
 below 80%, only the time strictly after that threshold qualifies. An already
 eligible credit in its last minute keeps the immediate redemption option.
@@ -158,8 +161,9 @@ Run node tests/logic-gate.mjs --full before deployment. It includes the independ
 hourly-grid oracle, trace replay, added-inventory comparisons, normalization,
 pace and UI regressions, headless browser checks and the C# parser/history
 audit. The 2,500 stored schedules in tests/audit-134 are minimum outcomes
-for the seeded inputs. The reset-scheduling and renewal-boundaries tests
-also replay multi-week schedules and successive credits. See the
+for the seeded inputs. The reset-scheduling, multi-account-deadlines and
+renewal-boundaries tests also replay multi-week schedules, successive
+credits and timing around a second account's free refill. See the
 development checks in README.md for setup.
 Native build and packaging checks are separate.
 
