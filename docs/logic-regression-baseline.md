@@ -39,6 +39,19 @@ In the changed cases, 28 first actions switched from redeeming to using the curr
 
 The checked-in [baseline](../tests/audit-134/feasible-schedules.json) stores verified feasible outcomes. Each row has two triples of runway in seconds, reset count and discarded allowance, first with credits and then without. [The replay test](../tests/audit-134/baseline.mjs) reconstructs the inputs from seed `0xdec13000`. It checks both ledgers and the comparison order of longer runway, then fewer resets, then less waste. An improvement may pass. A regression fails. The test never rewrites the file. Replacing an expectation requires a documented change to the underlying assumptions or independently verified evidence that the prior outcome was invalid.
 
+## December 14 additions
+
+[Reset scheduling](../tests/reset-scheduling.mjs) and the [rendered checks](../tests/audit-134/browser.mjs) reproduced all four failures before the fixes. The original 2,500 outcomes remain unchanged. The following are synthetic inputs and minimum acceptable outcomes.
+
+| Case | Original result | Required result |
+| --- | --- | --- |
+| Three accounts with two banked resets | 20.633 days in the deterministic search | At least 22.021267688 days, including the budgeted calculation. Replay the independent 30-minute work schedule and the selected schedule in both ledgers. |
+| Short eligibility followed by weekly eligibility | Immediate redemption and 120 hours | Start by using the existing allowance and reach at least 122 hours 59 minutes. Check 30 pairs of deadlines around depletion. |
+| Multi-account reset timing | No warning with 29 seconds to spare | Warn in the rendered forecast. Keep the single-account control and test the exact one-minute boundary, including cached calculations. |
+| Countdown during the last minute | Six seconds shown as one minute | Count down through six seconds and one second, then remove the expired action. Check sub-second and exact-minute boundaries. |
+
+The [renewal boundary checks](../tests/renewal-boundaries.mjs) vary pace, account order, and refill alignment across 24 scenarios. Seven exposed a missed later refill in the first revision. The independent schedule spends the two earliest balances, activates the uncredited account after refill and spends the larger newly available allowance before the smaller one. Each schedule must be feasible under both ledgers. The production planner may select any order that reaches the verified duration. A synthetic clock bounds the search independently of machine speed.
+
 ## Running the checks
 
 From the repository root, use `node tests/logic-gate.mjs --full` with the [development prerequisites](../README.md#development-checks). The full gate requires the rendered checks. Partial worker partitions and skipped independent reference cases fail the gate.

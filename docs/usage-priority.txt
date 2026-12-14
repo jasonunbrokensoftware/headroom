@@ -73,8 +73,27 @@ eligible credit in its last minute keeps the immediate redemption option.
 A free refill before the deadline triggers a new decision from the restored
 balance. This avoids spending a credit just to beat a free refill.
 
-The interface shows seconds for planned redemptions. A forecast that depends
-on a rollout redemption with less than a minute to spare carries a warning.
+For multiple credits on one account, the first redemption may depend on
+a short-window limit. After that redemption clears the short window, the
+planner also checks when weekly consumption would qualify for each later
+credit. It compares this sequence with keeping the free refill and with
+the single-window strategies.
+
+Across accounts the planner compares two additional schedules. Both try
+to finish a balance before its credit expires, use the credit when depleted,
+and start the replacement clock with work. They give unused allowances
+without credits a brief piece of work to start their clocks. One orders
+credited accounts by time needed to drain the remaining balance. The other
+uses the size of a full allowance, so a change in balance need not interrupt
+work on a larger plan. In each case the planner also considers the next
+automatic refill. It keeps the longer schedule, breaking ties by fewer
+resets and then less discarded capacity.
+
+The interface shows seconds for planned redemptions and countdowns under
+one day. It rounds remaining time down and shows <1s in the last fraction
+of a second. The selected schedule carries a warning if a redemption has
+less than a minute before the credit expires or eligibility ends. This
+includes lookahead decisions and immediate actions between calculations.
 The estimate assumes timely action and cannot guarantee eligibility or
 execution. Confirm the balance and deadline in Codex before redeeming.
 
@@ -130,7 +149,9 @@ Run node tests/logic-gate.mjs --full before deployment. It includes the independ
 hourly-grid oracle, trace replay, added-inventory comparisons, normalization,
 pace and UI regressions, headless browser checks and the C# parser/history
 audit. The 2,500 stored schedules in tests/audit-134 are minimum outcomes
-for the seeded inputs. See the development checks in README.md for setup.
+for the seeded inputs. The reset-scheduling and renewal-boundaries tests
+also replay multi-week schedules and successive credits. See the
+development checks in README.md for setup.
 Native build and packaging checks are separate.
 
 Provider references reviewed December 11, 2026
