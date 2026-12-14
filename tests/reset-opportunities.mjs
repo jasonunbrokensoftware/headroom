@@ -80,6 +80,24 @@ for(const refill of [2*H,54*H,120*H,6*D]) {
 }
 console.log('PASS returning allowances, simultaneous depletion and resets disabled');
 
+// The only way to start may itself be a reset. At two full balances per
+// day a second credit expiring at hour six can be used at minute 359.
+// A blocked Plus account and a fully spent weekly account both qualify.
+for(const account of [make('x',0,6*D,[H,6*H]),plus(90,0,H,[H,6*H])]) {
+  const models=prepareUsage([account,empty],now).entries.map(e=>e.model);
+  const rate=models[0].capacity*2,id=account.id;
+  const witness={days:1079/1440,redemptions:2,steps:[0,359].map((start,i)=>({
+    id,spendingId:id,day:start/1440,until:(i?1079:359)/1440,action:'redeem'
+  }))};
+  verify(models,rate,witness);
+  for(const budget of [null,computationBudget(1000)]) {
+    const p=planUsage(models,rate,30,true,budget);
+    verify(models,rate,p);
+    check(id+' keeps precise timing after an immediate reset, budget '+!!budget,
+      p.first.action==='redeem' && p.first.id===id && p.days>=witness.days-1e-8);
+  }
+}
+
 const blocked=plus(90,0,75,[D]);
 const {app}=await uiModel([blocked],[plusHistory],now);
 await app.loadHistory();
