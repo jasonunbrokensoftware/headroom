@@ -1,0 +1,3 @@
+export const now = Date.parse('2026-12-13T18:00:00Z'), sec=now/1000, D=86400;
+export const make=(id,left,reset,exp=[],plan='prolite')=>({id,plan,signedIn:true,busy:false,email:id+'@example.test',workspace:'Personal',workspaceId:id,historyIdentity:id,updatedAt:new Date(now).toISOString(),usage:{ordinaryUsageAllowed:left>0,resetCount:exp.length,resets:exp.map((t,i)=>({id:id+i,expiryKnown:true,expiresAt:t===null?null:sec+t,resetType:'codexRateLimits'})),quotas:[{bucketId:'codex',windowMinutes:10080,window:'Weekly',windowState:left===100?'pending':'anchored',remaining:left,resetsAt:sec+reset,plan}]}});
+export const history=(id,pct,hours=6)=>({accountId:id,identity:id,intervals:[{start:sec-hours*3600,end:sec,plan:'prolite',consumedPercent:pct}],points:[],tokens:{days:[]}});

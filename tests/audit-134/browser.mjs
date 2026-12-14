@@ -1,0 +1,63 @@
+import {now,sec,D,make,history} from './fixture.mjs';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+import path from 'node:path';
+import {once} from 'node:events';
+
+const {chromium}=await import(pathToFileURL(path.join(process.env.HEADROOM_PLAYWRIGHT_PATH,'index.mjs')).href);
+const root=path.resolve('src/Headroom/wwwroot');
+const server=createServer(async(req,res)=>{
+ try{const file=path.resolve(root,req.url==='/'?'index.html':req.url.slice(1));if(!file.startsWith(root+path.sep))throw Error();
+ const data=await readFile(file);res.setHeader('Content-Type',({'.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.html':'text/html'})[path.extname(file)]||'text/plain');res.end(data);
+ }catch{res.writeHead(404);res.end();}
+});
+server.listen(0,'127.0.0.1');await once(server,'listening');
+const browser=await chromium.launch({headless:true,executablePath:process.env.HEADROOM_BROWSER});
+const site='http://127.0.0.1:'+server.address().port;
+const snapshot=page=>page.evaluate(()=>({choice:(document.querySelector('#priority-heading')?.textContent||'')+' '+(document.querySelector('.priority-email')?.textContent||''),status:document.querySelector('.runway-panel .tag')?.innerText,runway:document.querySelector('.runway-value')?.textContent,capacity:document.querySelector('.capacity-total .metric-value')?.textContent,pace:window.last?.overview.rate,coverage:window.last?.overview.hours,loadedHistory:window.loadedHistory}));
+const result={};
+function check(name,ok){console.log((ok?'PASS ':'FAIL ')+name);if(!ok)process.exitCode=1;}
+async function scenario(accounts,histories,time,handler){
+ const page=await browser.newPage({locale:"en-US"});let state={accounts,histories},release,delayed=false;
+ await page.addInitScript((time)=>{
+  const Original=Date;window.auditTime=time;window.Date=class extends Original{constructor(...args){super(...(args.length?args:[window.auditTime]));}static now(){return window.auditTime;}};
+  const fetcher=fetch;window.loadedHistory=0;window.fetch=async(...args)=>{const reply=await fetcher(...args);if(String(args[0])==='/api/history')window.loadedHistory++;return reply;};
+  const old=Worker;window.Worker=class extends old{constructor(...args){super(...args);this.addEventListener('message',e=>{window.last=e.data})}};
+ },time);
+ await page.route('**/api/accounts',route=>route.fulfill({json:{accounts:state.accounts,login:null}}));
+ await page.route('**/api/history',async route=>{if(delayed)await new Promise(r=>release=r);await route.fulfill({json:{accounts:state.histories}});});
+ try{await page.goto(site);await page.locator('.runway-value').waitFor({timeout:10000});
+ await handler(page,async (accounts,histories,time)=>{state={accounts,histories};delayed=true;await page.evaluate(t=>{window.auditTime=t;document.dispatchEvent(new Event('visibilitychange'));},time);},()=>{delayed=false;release?.()});}
+ finally{delayed=false;release?.();await page.close();}
+}
+try{
+ const a=make('a',17,3*D);
+ const fresh=[history('a',72)];
+ const low=[make('a',5,6*D),make('b',0,6*3600,[3600])], lowOlder=structuredClone(low);
+ for(const p of lowOlder)p.updatedAt=new Date(now-60000).toISOString();
+ lowOlder[1].usage.quotas[0].remaining=1;lowOlder[1].usage.ordinaryUsageAllowed=true;
+ lowOlder[0].usage.quotas[0].remaining=6;
+ const past=JSON.parse(await readFile('.test-data/audit-134/pending.json','utf8')).accounts;
+ const present=JSON.parse(await readFile('.test-data/audit-134/current.json','utf8')).accounts;
+ for(const [i,a] of low.entries()){
+  a.historyIdentity=lowOlder[i].historyIdentity=past[i].identity;
+  a.workspaceId=lowOlder[i].workspaceId='W'+(i+1);
+  a.email=lowOlder[i].email=(i?'two':'one')+'@example.test';
+ }
+ await scenario(lowOlder,past,now-60000,async(page,change,release)=>{
+  result.beforeDrop=await snapshot(page);await change(low,present,now);
+  await page.waitForFunction(()=>document.querySelector('.capacity-total .metric-value')?.textContent==='1.05',null,{timeout:8000});
+  await page.waitForTimeout(600);result.duringDrop=await snapshot(page);
+  release();await page.waitForFunction(()=>window.last?.overview?.hours===6,null,{timeout:8000});
+  await page.waitForTimeout(100);result.afterDrop=await snapshot(page);
+ });
+ const plus=make('p',4,5*D,[],'plus');
+ await scenario([plus],[{...history('p',15),intervals:[{...history('p',15).intervals[0],plan:'plus'}]}],now,async page=>{result.plus=await snapshot(page);});
+ await scenario([a],[fresh[0]],now+90000,async page=>{result.at90=await snapshot(page);await page.evaluate(t=>window.auditTime=t,now+100000);await page.waitForTimeout(1250);result.at100=await snapshot(page);});
+ console.log(JSON.stringify(result,null,2));
+ check('control: the final pace and recommendation agree',Math.abs(result.afterDrop.pace-.2)<1e-8 && result.afterDrop.choice==='Use next: one@example.test');
+ check('F1 no reset advice or mixed forecast while the current history is pending',!result.duringDrop.choice.includes('two@example.test') && !result.duringDrop.runway);
+ check('F4 expired balance cannot retain a visible forecast',result.at100.capacity==='Unavailable' && !result.at100.runway);
+ check('F5 nonzero Plus capacity stays visibly positive',result.plus.capacity!=null && result.plus.capacity!=='0');
+}finally{await browser.close();server.closeAllConnections();server.close();}
