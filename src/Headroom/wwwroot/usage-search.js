@@ -69,7 +69,11 @@ export function searchSchedule(input,rate,horizon,{maxStates=200000,maxMilliseco
    if(better(candidate,best))best=candidate;
    if(best.days>=upperBound-EPS)break;
   }
-  if(!choices.length){const recovery=Math.min(Infinity,...s.next,...s.available.filter((at,i)=>s.b[i]>EPS&&at>t+EPS));best={days:t,recovery:finite(recovery)?recovery:null,redemptions:0,waste:0,tail:null};}
+  if(!choices.length){
+    const recovery=Math.min(Infinity,...s.next.map((next,i)=>
+      s.b[i]>EPS?s.available[i]:Math.max(next,s.available[i]??0)));
+    best={days:t,recovery:finite(recovery)?recovery:null,redemptions:0,waste:0,tail:null};
+  }
   if(!best)return null;
   if(!limited)memo.set(stateKey,best);
   return {...best,waste:best.waste+refillWaste};

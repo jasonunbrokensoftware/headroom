@@ -63,7 +63,8 @@ export function beamSchedule(input,rate,horizon,{width=128,maxStates=100000,eval
         }
       }
       if(!choices) {
-        const recovery=Math.min(Infinity,...s.next,...s.available.filter((t,i)=>s.b[i]>EPS&&t>p.t+EPS));
+        const recovery=Math.min(Infinity,...s.next.map((next,i)=>
+          s.b[i]>EPS?s.available[i]:Math.max(next,s.available[i]??0)));
         finish({...p,recovery:Number.isFinite(recovery)?recovery:null});
       }
     }

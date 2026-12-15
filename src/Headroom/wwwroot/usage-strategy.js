@@ -67,6 +67,9 @@ export function prepareUsage(accounts, nowMs) {
 const compareNumber = (a,b) => a === b ? 0 : a < b ? -1 : 1;
 const clone = accounts => accounts.map(a=>({...a,resets:[...a.resets]}));
 const usable = (a,time) => a.balance > EPS && a.availableAt <= time + EPS;
+// A weekly refill and a short restriction can clear in either order.
+// Keep the actual weekly event in the trace even if work must wait.
+const unlock = a => Math.max(a.next,a.availableAt??0);
 const redeemable = (a,time) => a.resetAllowed !== false && a.resets.length > 0 &&
   (a.balance < .8*a.capacity-EPS || a.availableAt > time + EPS || (a.shortEligibleUntil??0)>time) &&
   (a.availableAt <= time + EPS || a.resetClearsBlock === true);
@@ -251,7 +254,7 @@ function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=fa
     const chosen=iteration===0 && first ? choices.find(c=>c.id===first.id && c.action===first.action) :
       coordinated || (scheduled && choices.find(c=>c.action==='redeem' && c.a===redeemer)) || focused || choices[0];
     if(!chosen) {
-      const recovery=Math.min(Infinity,...accounts.flatMap(a=>[a.next,a.balance>EPS?a.availableAt:Infinity]).filter(t=>t>time+EPS));
+      const recovery=Math.min(Infinity,...accounts.map(a=>a.balance>EPS?a.availableAt:unlock(a)).filter(t=>t>time+EPS));
       return {days:time,recovery:finite(recovery)?recovery:null,redemptions,waste,first:firstAction,points,steps};
     }
     const a=chosen.a, action={id:a.id,action:chosen.action,day:time};
@@ -399,7 +402,10 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null)
   let recovery=Infinity;
   for(let i=0;ready.length && i<waiting.length;) {
     const bound=runwayUpperBound(ready,dailyRate,horizon);
-    if(waiting[i].next>bound+EPS){recovery=waiting[i].next;break;}
+    if(waiting[i].next>bound+EPS){
+      for(;i<waiting.length;i++) recovery=Math.min(recovery,unlock(waiting[i]));
+      break;
+    }
     do {ready.push(waiting[i++]);} while(i<waiting.length && waiting[i].next<=bound+EPS);
   }
   const models=ready.length ? ready.sort((a,b)=>a.id.localeCompare(b.id)) : roster;
@@ -543,14 +549,26 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null)
         tryHold(resets[i].day);
       }
     }
-    // If a full balance would fall just short, aim for the earliest
-    // redemption that reaches the returning account. Never wait on an
-    // already usable credit that expires inside this polling interval.
-    const refill=waiting[0]?.next;
-    if(refill>result.days+EPS && refill<horizon && refill<recovery) {
-      const at=refill-sole.capacity/dailyRate;
+    // After redeeming at t, the first full balance lasts until t + supply.
+    // Every peer we can reach extends that supply. Keep the largest delay
+    // required so far: a later handoff must still reach all earlier ones.
+    // These times are candidates only. Replay against real weekly events,
+    // restrictions and expiry before accepting any change to the plan.
+    let supply=sole.capacity/dailyRate, at=0, tried=0;
+    const returning=models.filter(spent).sort((a,b)=>unlock(a)-unlock(b));
+    for(const peer of returning) {
+      const refill=unlock(peer);
+      if(refill>=horizon)break;
+      at=Math.max(at,refill-supply);
+      supply+=peer.capacity/dailyRate;
+      if(refill<=result.days+EPS || at<=tried+EPS)continue;
+      if(at>=sole.next-EPS || at>sole.balance/dailyRate+EPS)break;
+      if(budget?.expired()){budgetLimited=true;break;}
+      tried=at;
       const expiry=sole.resets.find(t=>t>at+EPS);
-      if(expiry!==undefined && (expiry>1/1440+EPS || !redeemable(sole,0)))tryHold(at);
+      if(expiry===undefined)break;
+      // Keep the immediate option for a credit already in its last minute.
+      if(expiry>1/1440+EPS || !redeemable(sole,0))tryHold(at);
     }
   }
   if(result.days<horizon-EPS && recovery<(result.recovery??Infinity))result.recovery=recovery;
