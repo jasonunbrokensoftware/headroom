@@ -96,6 +96,22 @@ try{
      /3h 59m/.test(await page.locator('.priority-details').innerText()) &&
      await page.evaluate(()=>window.last.overview.days>=3189/1440-1e-8));
  });
+ await scenario([make('a',85,6*D,[7200]),make('b',86,6*D,[10800]),make('c',0,3057*60)],
+   [history('a',12.5),history('b',12.5),history('c',0)],now,async page=>{
+   check('Two credits reach the third account refill',
+     (await snapshot(page)).choice==='Use next: a@example.test' &&
+     await page.evaluate(()=>window.last.overview.days>=4499/1440-1e-8));
+ });
+ const first=make('a',50,6*D,[3600],'plus'),second=make('b',90,6*D,[330*60],'plus');
+ for(const [a,left,end] of [[first,95,299],[second,50,240]])
+   a.usage.quotas.push({bucketId:'codex',windowMinutes:300,remaining:left,resetsAt:sec+end*60,plan:'plus'});
+ const mixed=[history('a',5),history('b',5)];
+ for(const h of mixed)h.intervals[0].plan='plus';
+ await scenario([first,second],mixed,now,async page=>{
+   check('Use A before spending either mixed-window credit',
+     (await snapshot(page)).choice==='Use next: a@example.test' &&
+     await page.evaluate(()=>window.last.overview.days>=7439/1440-1e-8));
+ });
  const blocked=make('p',90,6*D,[D],'plus');
  blocked.usage.ordinaryUsageAllowed=false;
  blocked.usage.quotas.push({bucketId:'codex',windowMinutes:300,remaining:0,resetsAt:sec+75,plan:'plus'});

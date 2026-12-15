@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import {make,history,sec,D,now} from './audit-134/fixture.mjs';
+import {verifySchedule} from './audit-schedule-verifier.mjs';
+import {replay} from './fresh-audit/ledger.mjs';
+import {forecastUsage} from '../src/Headroom/wwwroot/usage-history.js';
+import {recommendUsage} from '../src/Headroom/wwwroot/usage-priority.js';
+import {computationBudget,prepareUsage,planUsage} from '../src/Headroom/wwwroot/usage-strategy.js';
+
+const step=(id,start,end,action='use',spendingId=id)=>({id,spendingId,action,day:start/1440,until:end/1440});
+const verify=(models,rate,p)=>{
+  verifySchedule(models,rate,p);
+  replay(models,p.steps,rate,p.days);
+};
+let checked=0;
+const misses=[];
+function compare(accounts,rate,steps,label,primary=false) {
+  const reference={steps,redemptions:steps.filter(s=>s.action==='redeem').length,days:steps.at(-1).until};
+  const m=prepareUsage(accounts,now).entries.map(e=>e.model);
+  verify(m,rate,reference);
+  function check(p,order) {
+    checked++;
+    verify(m,rate,p);
+    const row=recommendUsage(order,now,rate,p).next;
+    assert.equal(row.action,p.first.action);
+    assert.equal(row.id,p.first.id);
+    for(const s of p.steps)if(s.action==='redeem')assert.ok(s.day<s.redemptionDeadline);
+    if(p.days<reference.days-1e-8 || primary && (row.action!=='use'||row.id!=='a'))
+      misses.push({label,days:p.days,expected:reference.days,id:row.id,action:row.action});
+  }
+  if(!primary) return check(planUsage(m,rate),accounts);
+  for(const order of [accounts,[...accounts].reverse()]) {
+    const histories=order.map(a=>{
+      const h=history(a.id,a.id==='c'?0:a.plan==='plus'?5:12.5);
+      h.intervals[0].plan=a.plan;
+      return h;
+    });
+    for(const budget of [null,computationBudget(10000)]) {
+      const f=forecastUsage(order,histories,now,1,true,budget);
+      assert.ok(Math.abs(f.rate-rate)<1e-10);
+      check(f,order);
+    }
+  }
+  const off=planUsage(m,rate,30,false);
+  verify(m.map(a=>({...a,resets:[]})),rate,off);
+  assert.equal(off.redemptions,0);
+}
+
+// A and B must each work below 80%. Leaving B too little time causes
+// a gap just before C refills. Its full day is reachable at minute 3059.
+for(const refill of [3054,3055,3056,3057,3058,3059]) {
+  const pair=[make('a',85,6*D,[7200]),make('b',86,6*D,[10800]),make('c',0,refill*60)];
+  const path=[step('a',0,83),step('a',83,179,'redeem','b'),step('b',179,1619,'redeem'),step('a',1619,refill)];
+  if(refill<3059)path.push(step('a',refill,3059));
+  path.push(step('c',3059,4499));
+  compare(pair,1,path,'weekly refill '+refill,refill===3057);
+}
+for(const delay of [0,30,90])for(const pct of [84,86,88,90])for(const expiry of [180,205,240,265,290]) {
+  const t=Math.min(119,Math.floor(expiry-1-(pct-80)*14.4-2)),u=expiry-1;
+  if(t<74)continue;
+  const pair=[make('a',85,6*D,[7200]),make('b',pct,6*D+delay*60,[expiry*60])];
+  compare(pair,1,[step('a',0,t),step('a',t,u,'redeem','b'),step('b',u,u+1440,'redeem'),
+    step('a',u+1440,u+2880)],'threshold '+[delay,pct,expiry]);
+}
+console.log('Weekly misses',misses.length,misses.slice(0,1));
+const weekly=misses.length;
+
+// Each reset may depend on weekly usage or on its own short window.
+// The later account still has useful allowance after the first redemption.
+for(const kind of ['weekly-weekly','weekly-short','short-weekly','short-short'])
+for(const first of [60,120,180])for(const second of [211,240,300]){
+  const pair=kind.split('-').map((q,i)=>{
+    const id=i?'b':'a',end=i?second:first,short=q==='short';
+    const a=make(id,short?90:50,6*D,[(short?330:end)*60],'plus');
+    a.usage.quotas.push({bucketId:'codex',windowMinutes:300,remaining:short?50:95,resetsAt:sec+(short?end:299)*60,plan:'plus'});
+    return a;
+  });
+  const t=first-1,u=second-1;
+  compare(pair,.04,[step('a',0,t),step('a',t,u,'redeem','b'),step('b',u,u+3600,'redeem'),
+    step('a',u+3600,u+7200)],kind+' '+[first,second],kind==='weekly-short'&&first===60&&second===240);
+}
+// Three competing credits, with the last two below-80% thresholds
+// both requiring work before the first credit would have expired.
+const triple=[make('a',50,6*D,[96*60]),make('b',84,6*D,[120*60]),make('c',86,6*D,[196*60])];
+compare(triple,1,[step('a',0,37),step('a',37,102,'redeem','b'),step('b',102,195,'redeem','c'),
+  step('c',195,1635,'redeem'),step('a',1635,3075),step('b',3075,4515)],'three credits');
+console.log('Other misses',misses.length-weekly,misses.slice(weekly,weekly+1));
+assert.equal(misses.length,0,'missed competing deadline schedule');
+console.log('PASS',checked,'joint deadline cases with two independent ledgers');
