@@ -6,6 +6,7 @@ function run(command,args){const result=spawnSync(command,args,{cwd,stdio:'inher
 const full=process.argv.includes('--full'), browser=full||process.argv.includes('--browser');
 if(browser&&!process.env.HEADROOM_PLAYWRIGHT_PATH)throw Error('Set HEADROOM_PLAYWRIGHT_PATH to the Playwright package directory for the headless release checks.');
 if(process.env.HEADROOM_AUDIT_PART!==undefined)throw Error('Run the gate without HEADROOM_AUDIT_PART so all seeded cases are checked.');
+run(process.execPath,['tests/reference/comparison.mjs']);
 if(full)for(const test of ['fresh-audit/search','recheck-audit/search'])run(process.execPath,['tests/'+test+'.mjs']);
 run(process.execPath,['tests/reset-scheduling.mjs']);
 run(process.execPath,['tests/reset-opportunities.mjs']);

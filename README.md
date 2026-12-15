@@ -63,6 +63,8 @@ Capacity totals and forecasts are estimates. Plan ratios, separate limits, reset
 
 ## Development checks
 
+Run `node tests/reference/comparison.mjs` to compare scheduling, Use next and Fast mode with independent calculations. Both the development and release checks include it. The [correctness criteria](docs/scheduler-correctness.md) explain how the tests distinguish invalid actions, shorter forecasts and last-minute timing tradeoffs.
+
 Before building a release, run the independent logic gate with modern Node.js, the .NET 10 SDK and Playwright. Set `HEADROOM_PLAYWRIGHT_PATH` to the Playwright package directory. Set `HEADROOM_BROWSER` to a Chromium or Edge executable if Playwright's Chromium is unavailable.
 
 ```sh
