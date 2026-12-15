@@ -219,3 +219,26 @@ for(const [full,pct,expiry] of [[46800,40,17101],[43200,30,11976]]) {
   }
 }
 console.log('PASS ignore unrelated short clocks and reach refills strictly before reset expiry');
+
+// The original 73% lasts until second 168192. Skip the first expiring
+// credit and still reach the second, then drain it and redeem the third.
+// Checking only the last redemption would miss this shorter prefix.
+{
+  const x={id:'x',capacity:.1,balance:.073,next:574755/D,availableAt:0,
+    shortEligibleUntil:8752/D,useDeadline:8752/D,resets:[31211/D,67721/D,752607/D]};
+  const rate=.1*D/230400;
+  const witness={days:528481/D,redemptions:2,steps:[
+    step('x',0,67681/60),step('x',67681/60,298081/60,'redeem'),
+    step('x',298081/60,528481/60,'redeem')
+  ]};
+  for(const roster of [[x],[x,empty],[empty,x]])for(const timed of [false,true]) {
+    const p=planUsage(roster,rate,30,true,timed?computationBudget(10000):null);
+    verify(roster,rate,witness);
+    verify(roster,rate,p);
+    assert.ok(p.days>=witness.days-1e-8);
+    assert.equal(p.first.action,'use');
+    assert.equal(p.redemptions,2,'skip the redundant first credit even when the last one is needed');
+    assert.deepEqual(p.steps.filter(s=>s.action==='redeem').map(s=>Math.round(s.resetExpiresAt*D)),[67721,752607]);
+  }
+}
+console.log('PASS preserve the two necessary resets without spending the redundant first one');

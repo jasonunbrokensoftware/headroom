@@ -534,7 +534,15 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null)
       const held=rollout(models,dailyRate,horizon,'preserve',null,true,false,null,{id:sole.id,day});
       if(better(held,result))result={...result,...held,strategy:'preserve',ignoredResets:0};
     };
-    if(result.redemptions>1)tryHold(result.steps.findLast(s=>s.action==='redeem').day);
+    // The starting balance may reach an intermediate redemption even
+    // when the very last one requires another full allowance.
+    if(result.redemptions>1) {
+      const resets=result.steps.filter(s=>s.action==='redeem');
+      for(let i=resets.length-1;i>0;i--) {
+        if(budget?.expired()){budgetLimited=true;break;}
+        tryHold(resets[i].day);
+      }
+    }
     // If a full balance would fall just short, aim for the earliest
     // redemption that reaches the returning account. Never wait on an
     // already usable credit that expires inside this polling interval.

@@ -86,7 +86,7 @@ The credit must still be eligible and unexpired. A tight deadline still
 triggers the warning described below.
 
 A single account with credits gets the same lookahead for reset timing.
-When its original balance could reach the final redemption without an
+When its original balance could reach a later redemption without an
 earlier reset, the planner also tries spending that balance until then.
 It checks eligibility and expiry again and prefers fewer resets when the
 two schedules provide equal uninterrupted use.
