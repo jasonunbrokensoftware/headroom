@@ -121,3 +121,79 @@ for(const roster of [[urgent],[urgent,empty]]) {
   assert.equal(plan.first.tightTiming,true);
 }
 console.log('PASS immediate eligibility at the weekly threshold with an expiring short-window credit');
+
+// Seven hours per full balance. Redeeming three times (0, 5041, 10082)
+// was found only when an exhausted peer was present. The original balance
+// already reaches 10082, so only the last redemption is needed.
+{
+  const x=make('x',80,Math.round(6.88*D),[27,9522,10126],'plus');
+  x.usage.quotas.push({bucketId:'codex',windowMinutes:300,remaining:50,resetsAt:sec+4182,plan:'plus'});
+  const peer=make('o',0,6.9*D,[],'pro');
+  const record=a=>{
+    const h=history(a.id,a===x?100:0,7);
+    h.intervals[0].plan=a.plan;
+    return h;
+  };
+  const witness={days:35282/D,redemptions:1,steps:[
+    step('x',0,10082/60),step('x',10082/60,35282/60,'redeem')
+  ]};
+  // A refill at depletion must still extend the schedule. The previous
+  // two redemptions remain unnecessary on either side of this boundary.
+  for(const seconds of [35281,35282,35283,62000]) {
+    const returning=make('o',0,seconds,[],'plus');
+    const m=prepareUsage([returning,x],now).entries.map(e=>e.model);
+    const p=planUsage(m,.1*D/25200);
+    verify(m,.1*D/25200,p);
+    assert.equal(Math.round(p.days*D),seconds<=35282?60482:35282);
+    assert.equal(p.first.action,'use');
+    assert.equal(p.redemptions,1);
+    if(seconds>35282)assert.equal(Math.round(p.recovery*D),seconds);
+  }
+  for(const timed of [false,true]) {
+    let solo;
+    for(const roster of [[x],[x,peer],[peer,x]]) {
+      const m=prepareUsage(roster,now).entries.map(e=>e.model);
+      const f=forecastUsage(roster,roster.map(record),now,1,true,timed?computationBudget(10000):null);
+      const next=recommendUsage(roster,now,f.rate,f).next;
+      verify(m,f.rate,witness);
+      verify(m,f.rate,f);
+      assert.ok(f.days>=witness.days-1e-8,'retain the longer feasible schedule even without a peer');
+      assert.equal(f.redemptions,1,'skip unnecessary early resets');
+      assert.equal(f.first.action,'use');
+      assert.equal(next.id,'x');
+      assert.equal(next.action,'use');
+      assert.equal(next.expiringCount,1);
+      const reset=f.steps.find(s=>s.action==='redeem');
+      assert.equal(Math.round(reset.resetExpiresAt*D),10126);
+      assert.equal(reset.tightTiming,true);
+      assert.match(f.message,/less than a minute/);
+      solo??=f;
+      assert.deepEqual(f.steps,solo.steps);
+      assert.equal(f.days,solo.days);
+      assert.equal(f.waste,solo.waste);
+      if(roster.length===2)assert.equal(f.recovery,6.9);
+    }
+  }
+}
+console.log('PASS idle account preserves the one-reset schedule, first action and timing warning');
+
+// Each boundary refill makes the next one reachable. A later fourth
+// account changes only the time work can resume. Test both cache orders.
+{
+  const a={...empty,id:'a',balance:.5,capacity:1,next:6};
+  const b={...empty,id:'b',capacity:1,next:.5};
+  const c={...empty,id:'c',capacity:1,next:1.5};
+  const d={...empty,id:'d',capacity:1,next:2.5+1/D};
+  for(const roster of [[d,b,c,a],[c,a,b],[a,b,c,d]]) {
+    const p=planUsage(roster,1);
+    verify(roster,1,p);
+    assert.equal(p.days,2.5);
+    assert.equal(p.recovery,roster.includes(d)?d.next:6);
+  }
+  const credit={...d,resets:[.25]};
+  const withCredit=planUsage([credit],1);
+  verify([credit],1,withCredit);
+  assert.equal(withCredit.first.action,'redeem');
+  assert.equal(planUsage([credit],1,30,false).recovery,d.next);
+}
+console.log('PASS cascaded refills, recovery cache and an exhausted account with a usable credit');

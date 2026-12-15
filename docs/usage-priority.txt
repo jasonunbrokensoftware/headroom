@@ -1,5 +1,5 @@
 HEADROOM USE NEXT AND FORECAST — SHARED SCHEDULING METHOD
-Scheduling and history review, December 13, 2026
+Scheduling and history review, December 15, 2026
 
 Objective and evidence
 Recommend the first action in a modeled strategy for uninterrupted usage over
@@ -68,10 +68,22 @@ an instruction to wait until the last possible instant to redeem.
 For each credited account that can supply work now or after a reset,
 the planner compares staying on that account through its reset deadlines
 with switching accounts normally. A second usable balance can cover the
-last few minutes before a free refill. Every account stays in the simulation,
-including during a sequence of redemptions. The planner can switch back to
+last few minutes before a free refill. Every account that could contribute
+stays in the simulation during a sequence of redemptions. The planner can switch back to
 the other balances after the last redemption. Switching accounts recalculates
 the redemption time for the new account.
+
+For spent accounts without usable credits, the planner checks automatic
+refills in time order. It counts even the most optimistic supply from the
+other accounts before setting aside an unreachable refill. A refill exactly
+at depletion can extend the forecast and bring later refills within reach.
+The earliest excluded refill can still determine when work can resume.
+
+A single account with credits gets the same lookahead for reset timing.
+When its original balance could reach the final redemption without an
+earlier reset, the planner also tries spending that balance until then.
+It checks eligibility and expiry again and prefers fewer resets when the
+two schedules provide equal uninterrupted use.
 
 A credit that expires exactly at depletion must be redeemed earlier to
 contribute. The modeled lead is a

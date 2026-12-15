@@ -203,12 +203,13 @@ function redemptionPoint(a,time,rate,shortWindow) {
   return close-Math.min(1/1440,(close-opening)/2);
 }
 
-function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=false,budget=null) {
+function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=false,budget=null,planned=null) {
   const accounts=clone(input), points=[], steps=[];
   const focus=first?.followCredits ? accounts.find(a=>a.id===first.id) : null;
   const joint=policy.startsWith('joint-');
   let job=null;
-  let time=0,redemptions=0,waste=0,firstAction=null,redeemAt=null,redeemer=null;
+  let time=0,redemptions=0,waste=0,firstAction=null;
+  let redeemAt=planned?.day??null,redeemer=planned?accounts.find(a=>a.id===planned.id):null;
   const nextJob=()=>jointDeadlines(accounts,time,rate,policy.endsWith('window'),policy.startsWith('joint-chain-'));
   const record=()=>{if(trace) points.push({day:time,value:accounts.reduce((s,a)=>s+a.balance+a.capacity*a.resets.length,0)});};
   record();
@@ -296,8 +297,8 @@ function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=fa
         const short=policy==='window' || (policy==='successive' && redemptions===0);
         redeemAt=redemptionPoint(spending,time,rate,short);
       }
-      if(redeemAt!==null)events.push(redeemAt);
-    }
+    } else if(scheduled)redeemAt=null;
+    if(redeemAt!==null)events.push(redeemAt);
     if(policy==='expiry'||policy==='rescue'||policy==='last-chance') for(const b of accounts) if(b!==spending) events.push(expiryScore(b,time,rate));
     // Reconsider before expiration even while another account still has balance.
     // Also stop shortly below the manual-redemption threshold, rather than
@@ -377,11 +378,25 @@ function markDeadlines(models,result) {
 }
 const planCache=new Map(), searchCache=new Map();
 export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null) {
-  const models=input.map((a,i)=>({...a,id:a.id??String(i),next:a.pendingWindow?Infinity:a.next,
+  const roster=input.map((a,i)=>({...a,id:a.id??String(i),next:a.pendingWindow?Infinity:a.next,
     resets:useResets?[...a.resets].filter(e=>e>0).sort((a,b)=>a-b):[]})).sort((a,b)=>a.id.localeCompare(b.id));
   if(!(dailyRate>0) || !finite(dailyRate)) return {days:null,recovery:null,points:[],steps:[],redemptions:0,first:null};
-  const key=JSON.stringify([models,dailyRate,horizon],(_,v)=>v===Infinity?'Infinity':v);
+  const key=JSON.stringify([roster,dailyRate,horizon],(_,v)=>v===Infinity?'Infinity':v);
   if(!budget && planCache.has(key)) return structuredClone(planCache.get(key));
+  // A spent account without credits can only help at its next refill. Keep
+  // every reachable refill (including exact depletion) and the first later
+  // recovery, without changing search policies for unreachable accounts.
+  const spent=a=>a.balance===0 && !a.resets.length;
+  const ready=roster.filter(a=>!spent(a));
+  const sole=ready.length===1?ready[0]:null;
+  const waiting=roster.filter(spent).sort((a,b)=>a.next-b.next);
+  let recovery=Infinity;
+  for(let i=0;ready.length && i<waiting.length;) {
+    const bound=runwayUpperBound(ready,dailyRate,horizon);
+    if(waiting[i].next>bound+EPS){recovery=waiting[i].next;break;}
+    do {ready.push(waiting[i++]);} while(i<waiting.length && waiting[i].next<=bound+EPS);
+  }
+  const models=ready.length===roster.length || !ready.length ? roster : ready.sort((a,b)=>a.id.localeCompare(b.id));
   const inventory=inventories(models);
   let best=budget?{variant:models,policy:'preserve',first:null,startClocks:false,result:rollout(models,dailyRate,horizon,'preserve')}:null;
   let budgetLimited=false;const scores=new Map(),rolloutBudget=budget?.slice(Math.min(1000,budget.remaining()*.2));
@@ -438,7 +453,9 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null)
       }
     }
   }
-  if(models.length>1 && result.days<ceiling-EPS) {
+  // Even one account can have several useful paths through the strict
+  // weekly eligibility threshold. It gets the same lookahead with credits.
+  if((models.length>1 || models[0]?.resets.length) && result.days<ceiling-EPS) {
     let limited=false,visited=0;
     // Each variant gets a deterministic budget based only on its own complexity.
     // Adding an optional credit therefore retains every earlier candidate,
@@ -502,6 +519,17 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null)
     result={...result,...rollout(variant,dailyRate,horizon,policy,first,true,startClocks),strategy:policy,
       ignoredResets:models.reduce((s,a,i)=>s+a.resets.length-variant[i].resets.length,0)};
   }
+  // A threshold reached after several early credits is also a candidate
+  // time for the original balance. Replay it from scratch, allowing earlier
+  // credits to expire. Keep the same runway with fewer resets when possible.
+  if(sole && result.redemptions>1 && usable(sole,0)) {
+    const last=result.steps.findLast(s=>s.action==='redeem');
+    if(last.day<sole.next-EPS && last.day<=sole.balance/dailyRate+EPS) {
+      const held=rollout(models,dailyRate,horizon,'preserve',null,true,false,null,last);
+      if(better(held,result))result={...result,...held,strategy:'preserve',ignoredResets:0};
+    }
+  }
+  if(result.days<horizon-EPS && recovery<(result.recovery??Infinity))result.recovery=recovery;
   result.budgetLimited=!!budget && (budgetLimited || budget.expired());
   result.limitedSearch ||= result.budgetLimited;
   markDeadlines(models,result);
