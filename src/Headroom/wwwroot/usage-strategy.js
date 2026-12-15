@@ -142,6 +142,40 @@ function* alternativeStarts(variant,rate,timed) {
   }
 }
 
+// Plan a sequence across accounts, reserving enough work for later credits
+// to become eligible. Compare short-window and weekly eligibility while
+// keeping each account's free renewal as a decision point.
+function jointDeadlines(accounts,time,rate,preferShort) {
+  const jobs=[];
+  for(const a of accounts) {
+    if(!usable(a,time) || a.resetAllowed===false || !a.resets.length)continue;
+    const short=preferShort && a.shortEligibleUntil>time+EPS;
+    const close=Math.min(a.resets[0],short?a.shortEligibleUntil:Infinity);
+    if(!finite(close) || a.next<=close+EPS)continue;
+    const work=short || a.balance<.8*a.capacity-EPS ? 0 :
+      Math.max(0,(a.balance-.8*a.capacity)/rate)+2*EPS/rate;
+    if(close<=time+work+EPS)continue;
+    jobs.push({a,close,work});
+  }
+  jobs.sort((x,y)=>x.close-y.close || x.work-y.work || x.a.id.localeCompare(y.a.id));
+  // Distribute the safety margin over the available slack. In particular,
+  // never wait through the last minute of an already usable credit.
+  let required=0,margin=1/1440;
+  for(const [i,job] of jobs.entries()) {
+    required+=job.work;
+    margin=Math.min(margin,(job.close-time-required)/(2*(i+1)));
+  }
+  if(margin<=EPS)return null;
+  let start=Infinity;
+  for(let i=jobs.length-1;i>=0;i--) {
+    const job=jobs[i];
+    job.at=Math.min(job.close-margin,start);
+    if(job.work===0 && job.a.resets[0]<=time+1/1440+EPS)job.at=time;
+    start=job.at-job.work-margin;
+  }
+  return jobs[0]??null;
+}
+
 // Leave a minute to act, or half a shorter opportunity.
 function redemptionPoint(a,time,rate,shortWindow) {
   if(!a.resets.length || !usable(a,time) || a.resetAllowed===false)return null;
@@ -165,6 +199,8 @@ function redemptionPoint(a,time,rate,shortWindow) {
 function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=false,budget=null) {
   const accounts=clone(input), points=[], steps=[];
   const focus=first?.followCredits ? accounts.find(a=>a.id===first.id) : null;
+  const joint=policy==='joint-weekly'||policy==='joint-window';
+  let job=null;
   let time=0,redemptions=0,waste=0,firstAction=null,redeemAt=null,redeemer=null;
   const record=()=>{if(trace) points.push({day:time,value:accounts.reduce((s,a)=>s+a.balance+a.capacity*a.resets.length,0)});};
   record();
@@ -180,6 +216,14 @@ function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=fa
       }
     }
     const choices=actions(accounts,time,rate,policy);
+    let coordinated=null;
+    if(joint) {
+      // Retain the planned time through unrelated events. Rechecking a
+      // shrinking interval each tick could postpone redemption indefinitely.
+      if(!job || !usable(job.a,time) || job.close<=time+EPS)
+        job=jointDeadlines(accounts,time,rate,policy==='joint-window');
+      coordinated=job && choices.find(c=>c.a===job.a && c.action===(job.at<=time+EPS?'redeem':'use'));
+    }
     // A short real piece of work can start a full allowance's clock before
     // returning to balances with earlier deadlines. This is an additional
     // candidate policy, never a rule overriding the original schedules.
@@ -196,7 +240,7 @@ function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=fa
     const focused=focus?.resets.length && (choices.find(c=>c.a===focus && c.action==='use') ||
       choices.find(c=>c.a===focus && c.action==='redeem'));
     const chosen=iteration===0 && first ? choices.find(c=>c.id===first.id && c.action===first.action) :
-      (scheduled && choices.find(c=>c.action==='redeem' && c.a===redeemer)) || focused || choices[0];
+      coordinated || (scheduled && choices.find(c=>c.action==='redeem' && c.a===redeemer)) || focused || choices[0];
     if(!chosen) {
       const recovery=Math.min(Infinity,...accounts.flatMap(a=>[a.next,a.balance>EPS?a.availableAt:Infinity]).filter(t=>t>time+EPS));
       return {days:time,recovery:finite(recovery)?recovery:null,redemptions,waste,first:firstAction,points,steps};
@@ -214,13 +258,26 @@ function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=fa
     // Normally reconsider other balances immediately. The renewal candidate
     // starts the newly restored clock with actual work on that account.
     let spending=a;
-    if(chosen.action==='redeem' && !renewalPolicy(policy) && !(a===focus && a.resets.length)) {
+    if(joint && chosen.action==='redeem') {
+      // The next account can start qualifying immediately. Its work must
+      // not start the clock on the account that just redeemed.
+      job=jointDeadlines(accounts,time,rate,policy==='joint-window');
+      // Multiple credits can need immediate redemption. A zero-duration
+      // reset is legal and must not anchor a clock or consume any balance.
+      if(job && job.at<=time+EPS && redeemable(job.a,time)) {
+        if(trace)steps.push({...action,spendingId:a.id,until:time,nextRefill:a.next});
+        record();
+        continue;
+      }
+      spending=job?.a || actions(accounts,time,rate,'preserve').find(c=>c.action==='use')?.a || a;
+    } else if(chosen.action==='redeem' && !renewalPolicy(policy) && !(a===focus && a.resets.length)) {
       spending=actions(accounts,time,rate,'preserve').find(c=>c.action==='use')?.a || a;
     }
     const startingClock=startClocks && spending.pendingWindow;
     if(spending.pendingWindow) {spending.next=time+7;spending.pendingWindow=false;}
     if(startingClock && action.action==='use')action.startClock=true;
     const events=accounts.flatMap(b=>[b.next,b.availableAt,b.useDeadline??Infinity,...(policy==='none'?[]:b.resets)]);
+    if(job)events.push(job.at);
     if(policy==='window' || policy==='weekly' || policy==='successive') {
       // Keep the chosen instant across intermediate events. Recomputing the
       // midpoint on every step would push the decision past its deadline.
@@ -354,6 +411,15 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null)
         if(projected.days===null && rolloutBudget?.expired()){budgetLimited=true;break alternatives;}
         if(projected.days!==null && better(projected,alternative?.projected))
           alternative={variant,projected,policy,first,startClocks:!timed};
+      }
+      if(timed && variant.filter(a=>a.resets.length).length>1) {
+        const policies=variant.some(a=>a.shortEligibleUntil>0) ? ['joint-weekly','joint-window'] : ['joint-weekly'];
+        for(const policy of policies) {
+          const projected=rollout(variant,dailyRate,horizon,policy,null,false,false,rolloutBudget);
+          if(projected.days===null && rolloutBudget?.expired()){budgetLimited=true;break alternatives;}
+          if(projected.days!==null && better(projected,alternative?.projected))
+            alternative={variant,projected,policy,first:null,startClocks:false};
+        }
       }
     }
   }
