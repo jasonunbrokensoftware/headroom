@@ -147,7 +147,8 @@ console.log('PASS competing Use next choices', {advice, uniquelyBest});
 // number of earlier refills, both orders of the weekly and Plus clocks,
 // and every second through the last polling interval. The reference is
 // evaluated twice and both schedules are checked independently.
-let cases = 0, narrowOnly = 0, warnings = 0, largestGap = 0;
+let cases = 0, warnings = 0;
+const misses = [], pairs = new Map();
 function chain(early, clock, delay, reverse) {
   const plus = clock !== 'weekly';
   const unit = plus ? 14400 : 43200;
@@ -197,16 +198,26 @@ function chain(early, clock, delay, reverse) {
     assert.ok(actual.end <= legal.end + 1.001,'exceeds continuous supply');
     assert.equal(!!actual.tight,/less than a minute/.test(f.message));
     warnings += Number(!!actual.tight);
-    // A wait for the final unlock counts as a timing tradeoff only if the
-    // full-minute benchmark was met and the real interruption is <60s.
-    // Keep the existing strict single-refill protections as well.
-    if (actual.end < unlock-0.001 && legal.end >= unlock) {
-      const gap = unlock-actual.end;
-      assert.ok(gap < 60 && safe.end < unlock && legal.end > safe.end);
-      assert.ok(early > 0 || clock==='weekly first','lost supported single-refill handoff');
-      assert.ok(close(f.recovery*day,unlock));
-      narrowOnly++;
-      largestGap = Math.max(largestGap,gap);
+    // Preserve the full minute unless a tighter legal handoff adds the
+    // final account. Then give the user every second of margin possible.
+    const bridge = safe.end < unlock && legal.end >= unlock;
+    const expectedAt = expiry-60 + (bridge ? delay : 0);
+    const expectedEnd = bridge ? unlock+last.full : safe.end;
+    const step = f.steps.find(s=>s.action==='redeem');
+    const at = step.day*day;
+    assert.ok(at < expiry);
+    assert.ok(close(rec.redeemAt-sec,at));
+    if (actual.end < unlock-0.001) assert.ok(close(f.recovery*day,unlock));
+    const outcome = {at:Math.round(at), end:Math.round(actual.end), tight:!!actual.tight};
+    if (!close(at,expectedAt) || !close(actual.end,expectedEnd) || outcome.tight!==bridge ||
+        (bridge && !f.steps.some(s=>s.spendingId==='z' && close(s.day*day,unlock)))) {
+      misses.push({clock,early,delay,reverse,expectedAt,expectedEnd,...outcome});
+    }
+    if (plus) {
+      const key = [delay,reverse].join('/');
+      if (clock==='weekly first') pairs.set(key,outcome);
+      else if (JSON.stringify(pairs.get(key))!==JSON.stringify(outcome))
+        misses.push({clock:'swapped clocks',delay,reverse,weeklyFirst:pairs.get(key),shortFirst:outcome});
     }
     cases++;
   });
@@ -216,7 +227,35 @@ for (const reverse of [false,true]) for (const delay of [-1,...Array.from({lengt
   for (const clock of ['weekly first','short first']) chain(0,clock,delay,reverse);
 }
 assert.equal(cases,630);
-console.log('PASS second-by-second handoffs', {cases,warnings,narrowOnly,largestGap:Math.round(largestGap)});
+assert.equal(pairs.size,126);
+for (const clock of ['weekly','weekly first','short first','swapped clocks']) {
+  const errors = misses.filter(m=>m.clock===clock);
+  if (errors.length) console.error('FAIL',clock,errors.length,errors.find(m=>m.delay===30)??errors[0]);
+}
+assert.equal(misses.length,0,'missed handoffs or inconsistent clock order');
+assert.equal(warnings,590);
+console.log('PASS second-by-second handoffs', {cases,warnings,clockPairs:pairs.size});
+
+// Both peers need part of the same margin. Delaying only to the first
+// reachable one still leaves a second gap. The peers have unequal plans.
+for (const gaps of [[1,30],[15,59],[30,30],[30,60],[60,61]]) {
+  const unit = 43200, normal = 7140;
+  const b = normal+unit+gaps[0], c = normal+3*unit+gaps[1];
+  const roster = [account('x',unit,17280,6*day,[7200]),
+    account('y',2*unit,0,b),account('z',unit,0,c)];
+  const best = refillChain(roster,5*day,1);
+  checkTrace(roster,5*day,best,1);
+  const delay = gaps[0]>=60 ? 0 : gaps[1]>=60 ? gaps[0] : gaps[1];
+  for (const input of [roster,[...roster].reverse()]) {
+    const p = planUsage(models(input,unit),2);
+    const actual = checkPlan(input,horizon,p,unit);
+    assert.equal(actual.used,1);
+    assert.ok(close(actual.end,best.end-(59-delay)));
+    assert.ok(close(p.steps.find(s=>s.action==='redeem').day*day,normal+delay));
+    assert.equal(!!actual.tight,delay>0);
+  }
+}
+console.log('PASS successive tight handoffs with unequal capacities and strict expiry');
 
 // Force the previously observed four-account early cutoff without relying
 // on CPU speed. Witness: save the first credit at t=0 while working on 1,
