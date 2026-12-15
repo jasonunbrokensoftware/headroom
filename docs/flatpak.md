@@ -4,11 +4,11 @@ The Linux x86-64 Flatpak is distributed through [GitHub Releases](https://github
 
 ## Install
 
-Download `Headroom-1.2.6-x86_64.flatpak`, then run:
+Download `Headroom-1.2.12-x86_64.flatpak` from [GitHub Releases](https://github.com/jasonunbrokensoftware/headroom/releases/latest) and run these commands in the download directory.
 
 ```sh
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-flatpak install --user ./Headroom-1.2.6-x86_64.flatpak
+flatpak install --user ./Headroom-1.2.12-x86_64.flatpak
 flatpak run io.github.jasonunbrokensoftware.Headroom
 ```
 
