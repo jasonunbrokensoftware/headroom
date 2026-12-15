@@ -125,6 +125,50 @@ export function measurePace(account, history, now) {
 
 export { planUsage as simulateRunway } from './usage-strategy.js';
 
+// Fund an hour on the recommended account, then a normal pace through day 7.
+// Consume current balances in refill order. Each renewed balance is available
+// from its refill until at least day 7, so it can safely be used last. Never
+// borrow against a future refill to bridge a gap or assume a banked reset.
+const HOUR = 1/24;
+function coversWeek(ordered, first, rate, factor) {
+  const cost = HOUR * rate * factor;
+  if (first.balance < cost) return false;
+  let covered = HOUR;
+  for (const a of ordered) {
+    const balance = a.balance - (a === first ? cost : 0);
+    if (a.next > covered) covered = Math.min(a.next, covered + balance/rate);
+  }
+  for (const a of ordered) {
+    if (a.next > covered || covered >= 7) break;
+    covered += a.capacity/rate;
+  }
+  return covered >= 7;
+}
+
+function speedAdvice(entries, forecast) {
+  const {first, rate, steps} = forecast;
+  if (first?.action !== 'use' || forecast.days == null || forecast.early || forecast.retained ||
+      !finite(rate) || rate <= 0 || forecast.hours < 6) return null;
+  const current = entries.find(e => e.account.id === first.id);
+  if (!current?.usable) return null;
+  const standard = reason => ({factor:1, label:'Use Standard', reason});
+  if (first.startClock || current.model.next < HOUR ||
+      steps.some(s => s.day < HOUR && (s.action === 'redeem' || s.spendingId !== first.id)))
+    return standard('Recheck after the next switch or reset.');
+  const weeklyOnly = e => !e.shortWindows && (e.week.plan || e.account.plan) !== 'plus';
+  if (!weeklyOnly(current))
+    return standard('The weekly forecast can’t verify shorter limits at Fast speed.');
+  if (current.model.unknownWeeklyClock) return standard('The weekly refill time is unknown.');
+  const ordered = entries.filter(weeklyOnly).map(e => e.model)
+    .filter(a => !a.unknownWeeklyClock).sort((a,b) => a.next - b.next);
+  const buffered = rate * 1.2;
+  if (forecast.days >= 7 && coversWeek(ordered, current.model, buffered, 2.5))
+    return {factor:2.5, label:'Use Fast mode', reason:'Even at 2.5× for the next hour, your week looks covered.'};
+  if (forecast.days >= 7 && coversWeek(ordered, current.model, buffered, 2))
+    return {factor:2, label:'Use Fast on 2× models', reason:'For the next hour, use Standard if Fast costs 2.5×.'};
+  return standard('There’s too little spare weekly allowance for an hour of Fast.');
+}
+
 export function forecastUsage(accounts, histories, now, multiplier = 1, useResets = true, budget = null) {
   histories = reconcileHistories(accounts,histories,now);
   const prepared = prepareUsage(accounts,now), selected = prepared.selected, models = [], paces = [];
@@ -162,9 +206,11 @@ export function forecastUsage(accounts, histories, now, multiplier = 1, useReset
   forecast.limitedSearch ||= faster.limitedSearch;
   forecast.budgetLimited ||= faster.budgetLimited;
   const timingWarning='This estimate relies on a reset with less than a minute to spare.';
-  return {...base,...forecast,fasterDays:faster.days,status:forecast.days===null?'unavailable':forecast.days>=30?'covered':'shortage',
+  const projection = {...base,...forecast,fasterDays:faster.days,status:forecast.days===null?'unavailable':forecast.days>=30?'covered':'shortage',
     timingWarning,message:forecast.steps.some(step=>step.tightTiming)?timingWarning:
       forecast.limitedSearch?'Limited strategy search at this pace':forecast.days>=30?'No weekly shortage projected within 30 days':'Estimated first interruption at this pace'};
+  if (multiplier === 1 && useResets) projection.speed = speedAdvice(prepared.entries, projection);
+  return projection;
 }
 
 // Treat local chart data as untrusted even after backend normalization.

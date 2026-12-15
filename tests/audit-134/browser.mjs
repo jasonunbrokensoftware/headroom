@@ -112,6 +112,22 @@ try{
      (await snapshot(page)).choice==='Use next: a@example.test' &&
      await page.evaluate(()=>window.last.overview.days>=7439/1440-1e-8));
  });
+ await scenario([make('fast',90,6*D)],[history('fast',2)],now,async page=>{
+   const advice=page.locator('.speed-advice');
+   check('Fast is visible on the recommended account',await advice.isVisible() &&
+     (await advice.innerText()).includes('Use Fast mode') && (await advice.innerText()).includes('2.5×'));
+   await page.setViewportSize({width:520,height:740});
+   check('speed guidance wraps inside the compact dashboard',await advice.evaluate(e=>
+     e.scrollWidth<=e.clientWidth && e.getBoundingClientRect().bottom<=document.querySelector('.priority-details').getBoundingClientRect().top));
+   await page.locator('.priority-details summary').click();
+   check('speed explanation covers both products', (await page.locator('.priority-details').innerText()).includes('ChatGPT and Codex'));
+   await page.evaluate(t=>window.auditTime=t,now+100000);
+   await page.waitForTimeout(1250);
+   check('stale balances drop Fast guidance',!(await advice.isVisible()));
+ });
+ await scenario([make('save',90,6*D)],[history('save',5)],now,async page=>{
+   check('Standard when allowance is tight',await page.locator('.speed-advice strong').innerText()==='Use Standard');
+ });
  const blocked=make('p',90,6*D,[D],'plus');
  blocked.usage.ordinaryUsageAllowed=false;
  blocked.usage.quotas.push({bucketId:'codex',windowMinutes:300,remaining:0,resetsAt:sec+75,plan:'plus'});

@@ -17,6 +17,7 @@ Download the Windows EXE or Linux Flatpak from [GitHub Releases](https://github.
 - The interface icon follows the theme; the EXE, taskbar, and tray keep the neutral Graphite icon.
 - Tray monitoring and optional startup at login on Windows and Linux desktops with tray support.
 - **Use next:** shares the forecast's scheduling strategy, comparing usable balances, expiring banked resets, and automatic refills displaced by redemption. Preserves free refills when that produces a better projected runway. See the [recommendation method](docs/usage-priority.txt).
+- **Fast mode guidance** checks whether an hour of Fast on the recommended account still leaves seven days covered with a 20% demand buffer, without banked resets. It uses [OpenAI’s Fast multipliers](https://learn.chatgpt.com/docs/pricing?codex-pricing-speed=fast) for supported ChatGPT and Codex models. Headroom cannot detect or change your model or speed.
 - About Headroom in the interface footer and tray menu, with version/build details, the MIT license, and GitHub source links.
 - One native executable per platform, with settings and account data stored beside it.
 

@@ -61,6 +61,11 @@ createApp({
     visibleAccounts() { const query=this.accountQuery.trim().toLowerCase(); return this.accounts.filter(a=>[a.email,a.workspace,this.planName(a.plan)].some(value=>value?.toLowerCase().includes(query))); },
     monitorLabel() { return this.stopped ? 'Monitoring stopped' : this.connectionError ? 'Disconnected' : !this.loaded ? 'Connecting…' : !this.accounts.length ? 'Ready to connect' : this.overview.fresh<this.overview.accounts ? 'Accounts need attention' : 'Monitoring'; },
     overviewForecast() { return shownForecast(this,'overview'); },
+    speedAdvice() {
+      const next = this.recommendation.next;
+      return next?.action === 'use' && next.id === this.overviewForecast.first?.id
+        ? this.overviewForecast.speed : null;
+    },
     overviewForecastLoading() { return !this.historyError && !this.connectionError && (historyPending(this) || this.analysisBusy || this.accounts.some(isAccountLoading)); },
     overviewForecastReady() { return ['covered','shortage'].includes(this.overviewForecast.status); },
     accountColors() { return Object.fromEntries(this.accounts.map((account,index)=>[account.id,historyColor(index,this.currentTheme.chart)])); },

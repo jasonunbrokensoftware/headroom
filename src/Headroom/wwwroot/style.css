@@ -96,4 +96,8 @@ summary{cursor:pointer;user-select:none;list-style:none;display:flex;align-items
 @media(max-width:900px){.priority-email{font-size:17px}.priority-deadline{min-width:110px;padding-left:12px}.priority-deadline>strong{font-size:25px}}
 @media(max-width:720px){.priority-choice{grid-column:1/-1}.priority-email{font-size:16px}.priority-deadline{grid-row:1;padding:0;min-width:0;text-align:right;display:flex;align-items:baseline;gap:10px}.priority-deadline>strong{margin:0;font-size:18px}.priority-order li{grid-template-columns:18px minmax(0,1fr) 82px;gap:8px}}
 .priority-deadline .credit-expiry{display:block;margin-top:5px;font-variant-numeric:tabular-nums}
+.speed-advice{grid-column:1/-1;display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;margin-top:12px;font-size:12px;line-height:1.5;color:var(--muted)}
+.speed-advice strong{display:inline-flex;align-items:center;gap:5px;color:var(--soft)}
+.speed-advice.fast strong{color:var(--banked)}
+.speed-advice .icon{width:14px;height:14px;align-self:center}
 @media(max-width:720px){.priority-deadline:has(.credit-expiry){display:grid;grid-template-columns:auto auto;gap:3px 10px}.priority-deadline .credit-expiry{grid-column:1/-1;margin:0}}

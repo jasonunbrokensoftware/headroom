@@ -44,10 +44,15 @@
               <span v-if="recommendation.next.creditExpiresAt > recommendation.next.deadline && recommendation.next.deadline != null" class="credit-expiry" :title="date(recommendation.next.creditExpiresAt)">Credit expires in {{ timeLeft(recommendation.next.creditExpiresAt) }}</span>
             </div>
           </div>
+          <div v-if="speedAdvice" class="speed-advice" :class="{fast:speedAdvice.factor > 1}">
+            <strong><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2 4 14h7l-1 8 10-12h-7z"/></svg>{{ speedAdvice.label }}</strong>
+            <span>{{ speedAdvice.reason }}</span>
+          </div>
         </template>
         <p v-else class="priority-empty">{{ connectionError || stopped ? 'Reconnect the monitor for a current recommendation.' : 'No account has confirmed usable allowance. Check the accounts below for a refill, sign-in, or refresh.' }}</p>
         <details v-if="recommendation.status !== 'loading'" class="priority-details"><summary>Accounts &amp; how this works</summary>
           <template v-if="recommendation.next"><p v-if="recommendation.next.redeemAt != null && recommendation.next.action !== 'redeem'">The forecast models a reset in {{ resetTiming(recommendation.next.redeemAt) }}. Check eligibility in Codex before redeeming. Timing changes with usage.</p><p v-if="recommendation.next.caution" class="priority-caution">{{ recommendation.next.caution }}</p></template>
+          <p v-if="speedAdvice">For supported ChatGPT and Codex models, Fast uses 2× or 2.5× the included allowance. Headroom checks one hour on this account followed by your usual pace through day seven, with 20% extra demand and no banked resets. It treats your measured pace as Standard, even if you already use Fast. Headroom can’t see or change your model or speed. Recheck before continuing in Fast.</p>
           <p v-if="recommendation.excluded.length" class="priority-partial">{{ recommendation.excluded.length }} account{{ recommendation.excluded.length === 1 ? ' is' : 's are' }} currently unavailable for this recommendation.</p>
           <ul v-if="recommendation.order.length" class="priority-order"><li v-for="item in recommendation.order" :key="item.id"><div><b>{{ item.email }}</b><small>{{ item.workspace }} · {{ item.action === 'redeem' ? 'Reset required' : 'Ready to use' }}</small><p>{{ item.reason }}</p></div><span>{{ item.kind === 'eligibility' ? 'Eligibility ends' : item.kind === 'expiry' ? 'Reset expires' : item.kind === 'refill' ? 'Refills' : 'Deadline' }}<strong>{{ timeLeft(item.deadline) }}</strong></span></li></ul>
           <p v-for="item in recommendation.excluded" :key="item.id"><b>{{ item.email }}</b> — {{ item.reason }}</p><p v-for="item in recommendation.warnings" :key="item.id" class="priority-caution"><b>{{ item.email }}</b> — {{ item.text }}</p>

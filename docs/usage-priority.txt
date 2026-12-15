@@ -167,6 +167,32 @@ credits and timing around a second account's free refill. See the
 development checks in README.md for setup.
 Native build and packaging checks are separate.
 
+Fast mode guidance
+
+Use next and the runway still use the measured workload. Speed guidance is
+a separate estimate for supported ChatGPT and Codex models. It treats recent
+observed allowance consumption as Standard, including any prior Fast usage.
+It cannot read or change speed settings. The 1.5x pace scenario in History
+is independent of this check.
+
+Headroom needs six hours of recent measured coverage and a usable first
+account. It checks a continuous hour there at 2.5x, then 2x if necessary.
+It budgets 120% of the measured pace for that hour and the remaining 167
+hours at Standard. The extra 20% is a planning choice. Recheck before
+continuing in Fast, especially if your workload changes.
+
+Current balances go in refill order. Unused balances expire at refill and
+each new balance becomes available only then. A pending clock cannot add a
+second allowance within this week. The test leaves out banked resets,
+purchased credits, accounts with unknown refill times and plans with
+shorter limits we cannot predict, including Plus. A planned switch or
+reset within the hour also rules out Fast. Actual tasks can cost more or
+less, and separate model limits still apply.
+
+Speed references reviewed December 15, 2026
+https://learn.chatgpt.com/docs/pricing?codex-pricing-speed=fast
+https://learn.chatgpt.com/docs/agent-configuration/speed
+
 Provider references reviewed December 11, 2026
 https://help.openai.com/en/articles/20001498-how-resets-work-in-codex
 https://help.openai.com/en/articles/20001507-paid-weekly-work-and-codex-rate-limit-resets
