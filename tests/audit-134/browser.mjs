@@ -18,6 +18,28 @@ const site='http://127.0.0.1:'+server.address().port;
 const snapshot=page=>page.evaluate(()=>({choice:(document.querySelector('#priority-heading')?.textContent||'')+' '+(document.querySelector('.priority-email')?.textContent||''),status:document.querySelector('.runway-panel .tag')?.innerText,runway:document.querySelector('.runway-value')?.textContent,capacity:document.querySelector('.capacity-total .metric-value')?.textContent,pace:window.last?.overview.rate,coverage:window.last?.overview.hours,loadedHistory:window.loadedHistory}));
 const result={};
 function check(name,ok){console.log((ok?'PASS ':'FAIL ')+name);if(!ok)process.exitCode=1;}
+async function checkSpeedAlignment(page){
+ const row=page.locator('.speed-advice');
+ for(const zoom of [1,1.25,1.5,2]){
+   const metrics=await row.evaluate((e,z)=>{
+     e.style.zoom=z;
+     // Measure the text itself. Flex boxes can align even when the
+     // inline SVG supplies the label's baseline instead of its letters.
+     const textBox=element=>{
+       const range=document.createRange();
+       range.selectNodeContents(element.lastChild);
+       return range.getClientRects()[0];
+     };
+     const label=textBox(e.querySelector('strong')),reason=textBox(e.querySelector(':scope > span'));
+     const bolt=e.querySelector('svg').getBoundingClientRect();
+     const offset=reason.top-label.top;
+     return {offset,center:(bolt.top+bolt.bottom-label.top-label.bottom)/2};
+   },zoom);
+   check('speed text and icon alignment at '+zoom+'× '+JSON.stringify(metrics),
+     Math.abs(metrics.offset)<=1 && Math.abs(metrics.center)<=1.5*zoom);
+ }
+ await row.evaluate(e=>e.style.removeProperty('zoom'));
+}
 async function scenario(accounts,histories,time,handler){
  const page=await browser.newPage({locale:"en-US"});let state={accounts,histories},release,delayed=false;
  await page.addInitScript((time)=>{
@@ -113,6 +135,8 @@ try{
      await page.evaluate(()=>window.last.overview.days>=7439/1440-1e-8));
  });
  await scenario([make('fast',90,6*D)],[history('fast',2)],now,async page=>{
+   await page.setViewportSize({width:1600,height:840});
+   await checkSpeedAlignment(page);
    const advice=page.locator('.speed-advice');
    check('Fast is visible on the recommended account',await advice.isVisible() &&
      (await advice.innerText()).includes('Use Fast mode') && (await advice.innerText()).includes('2.5×'));
@@ -126,6 +150,8 @@ try{
    check('stale balances drop Fast guidance',!(await advice.isVisible()));
  });
  await scenario([make('save',90,6*D)],[history('save',5)],now,async page=>{
+   await page.setViewportSize({width:1600,height:840});
+   await checkSpeedAlignment(page);
    check('Standard when allowance is tight',await page.locator('.speed-advice strong').innerText()==='Use Standard');
  });
  const blocked=make('p',90,6*D,[D],'plus');
