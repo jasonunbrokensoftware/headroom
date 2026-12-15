@@ -87,6 +87,14 @@ planner also checks when weekly consumption would qualify for each later
 credit. It compares this sequence with keeping the free refill and with
 the single-window strategies.
 
+When deadlines compete, the planner also works backward from them. It
+reserves enough time for each account to fall below 80% unless a qualifying
+short window remains open. For several credits on one account it allows
+for another 20% of a full balance plus a margin between redemptions. The
+planner compares these schedules with using fewer credits and waiting for
+automatic refills. Redeeming on one account does not start its new weekly
+clock if work continues elsewhere.
+
 Across accounts the planner compares two additional schedules. Both try
 to finish a balance before its credit expires, use the credit when depleted,
 and start the replacement clock with work. They give unused allowances

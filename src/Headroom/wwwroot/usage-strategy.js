@@ -145,12 +145,19 @@ function* alternativeStarts(variant,rate,timed) {
 // Plan a sequence across accounts, reserving enough work for later credits
 // to become eligible. Compare short-window and weekly eligibility while
 // keeping each account's free renewal as a decision point.
-function jointDeadlines(accounts,time,rate,preferShort) {
+function jointDeadlines(accounts,time,rate,preferShort,reserveChain) {
   const jobs=[];
   for(const a of accounts) {
     if(!usable(a,time) || a.resetAllowed===false || !a.resets.length)continue;
-    const short=preferShort && a.shortEligibleUntil>time+EPS;
-    const close=Math.min(a.resets[0],short?a.shortEligibleUntil:Infinity);
+    const short=(preferShort || a.resets[0]<=time+1/1440+EPS) && a.shortEligibleUntil>time+EPS;
+    let close=Math.min(a.resets[0],short?a.shortEligibleUntil:Infinity);
+    if(reserveChain) {
+      // Each later redemption on this account needs another >20% of a
+      // full allowance. Move this deadline back far enough to do that
+      // work, even when the current balance could last until depletion.
+      const interval=(.2*a.capacity+2*EPS)/rate+1/1440;
+      for(let i=1;i<a.resets.length;i++)close=Math.min(close,a.resets[i]-i*interval);
+    }
     if(!finite(close) || a.next<=close+EPS)continue;
     const work=short || a.balance<.8*a.capacity-EPS ? 0 :
       Math.max(0,(a.balance-.8*a.capacity)/rate)+2*EPS/rate;
@@ -199,9 +206,10 @@ function redemptionPoint(a,time,rate,shortWindow) {
 function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=false,budget=null) {
   const accounts=clone(input), points=[], steps=[];
   const focus=first?.followCredits ? accounts.find(a=>a.id===first.id) : null;
-  const joint=policy==='joint-weekly'||policy==='joint-window';
+  const joint=policy.startsWith('joint-');
   let job=null;
   let time=0,redemptions=0,waste=0,firstAction=null,redeemAt=null,redeemer=null;
+  const nextJob=()=>jointDeadlines(accounts,time,rate,policy.endsWith('window'),policy.startsWith('joint-chain-'));
   const record=()=>{if(trace) points.push({day:time,value:accounts.reduce((s,a)=>s+a.balance+a.capacity*a.resets.length,0)});};
   record();
   for(let iteration=0;iteration<10000 && time<horizon-EPS;iteration++) {
@@ -221,7 +229,7 @@ function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=fa
       // Retain the planned time through unrelated events. Rechecking a
       // shrinking interval each tick could postpone redemption indefinitely.
       if(!job || !usable(job.a,time) || job.close<=time+EPS)
-        job=jointDeadlines(accounts,time,rate,policy==='joint-window');
+        job=nextJob();
       coordinated=job && choices.find(c=>c.a===job.a && c.action===(job.at<=time+EPS?'redeem':'use'));
     }
     // A short real piece of work can start a full allowance's clock before
@@ -261,7 +269,7 @@ function rollout(input,rate,horizon,policy,first=null,trace=false,startClocks=fa
     if(joint && chosen.action==='redeem') {
       // The next account can start qualifying immediately. Its work must
       // not start the clock on the account that just redeemed.
-      job=jointDeadlines(accounts,time,rate,policy==='joint-window');
+      job=nextJob();
       // Multiple credits can need immediate redemption. A zero-duration
       // reset is legal and must not anchor a clock or consume any balance.
       if(job && job.at<=time+EPS && redeemable(job.a,time)) {
@@ -377,9 +385,12 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null)
   const inventory=inventories(models);
   let best=budget?{variant:models,policy:'preserve',first:null,startClocks:false,result:rollout(models,dailyRate,horizon,'preserve')}:null;
   let budgetLimited=false;const scores=new Map(),rolloutBudget=budget?.slice(Math.min(1000,budget.remaining()*.2));
-  const better=(a,b)=> !b || (a.days??-1)>(b.days??-1)+EPS ||
-    (Math.abs((a.days??-1)-(b.days??-1))<EPS && (a.redemptions<b.redemptions ||
-      (a.redemptions===b.redemptions && a.waste<b.waste-EPS)));
+  const better=(a,b)=>{
+    if(!b)return true;
+    const gain=(a.days??-1)-(b.days??-1);
+    if(Math.abs(gain)>EPS)return gain>0;
+    return a.redemptions<b.redemptions || (a.redemptions===b.redemptions && a.waste<b.waste-EPS);
+  };
   candidates: for(const variant of inventory.variants) {
     const policies=variant.some(a=>a.resets.length)?['preserve','expiry','deadline','rescue','last-chance']:['none'];
     if(variant.length===1)policies.push(...timingPolicies(variant[0]));
@@ -401,19 +412,23 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null)
   // Keep these candidates separate from the search bounds and ordering.
   // A longer early rollout must not prune previous lower-waste alternatives.
   let alternative=null;
-  if(models.length>1 && models.some(a=>a.resets.length)) {
+  if(models.some(a=>a.resets.length >= (models.length===1?2:1))) {
     // Finish the existing renewal choices before trying precise deadlines.
     // A variant may omit some credits but always retains all the accounts.
     alternatives: for(const timed of [false,true]) for(const variant of inventory.variants) {
       if(!variant.some(a=>a.resets.length))continue;
-      for(const {policy,first} of alternativeStarts(variant,dailyRate,timed)) {
+      const starts=models.length>1 ? alternativeStarts(variant,dailyRate,timed) : [];
+      for(const {policy,first} of starts) {
         const projected=rollout(variant,dailyRate,horizon,policy,first,false,!timed,rolloutBudget);
         if(projected.days===null && rolloutBudget?.expired()){budgetLimited=true;break alternatives;}
         if(projected.days!==null && better(projected,alternative?.projected))
           alternative={variant,projected,policy,first,startClocks:!timed};
       }
-      if(timed && variant.filter(a=>a.resets.length).length>1) {
-        const policies=variant.some(a=>a.shortEligibleUntil>0) ? ['joint-weekly','joint-window'] : ['joint-weekly'];
+      if(timed) {
+        const modes=variant.some(a=>a.shortEligibleUntil>0) ? ['weekly','window'] : ['weekly'];
+        const policies=[];
+        if(variant.filter(a=>a.resets.length).length>1)policies.push(...modes.map(m=>'joint-'+m));
+        if(variant.some(a=>a.resets.length>1))policies.push(...modes.map(m=>'joint-chain-'+m));
         for(const policy of policies) {
           const projected=rollout(variant,dailyRate,horizon,policy,null,false,false,rolloutBudget);
           if(projected.days===null && rolloutBudget?.expired()){budgetLimited=true;break alternatives;}

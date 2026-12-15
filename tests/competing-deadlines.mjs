@@ -86,3 +86,38 @@ compare(triple,1,[step('a',0,37),step('a',37,102,'redeem','b'),step('b',102,195,
 console.log('Other misses',misses.length-weekly,misses.slice(weekly,weekly+1));
 assert.equal(misses.length,0,'missed competing deadline schedule');
 console.log('PASS',checked,'joint deadline cases with two independent ledgers');
+
+// A second reset must leave enough work to drop the restored balance below
+// 80% before the third expiry. Reproduce with and without an idle account.
+const empty={id:'idle',capacity:2,balance:0,next:6.9,availableAt:0,resets:[]};
+for(const seconds of [54000,93600,113400]) for(const first of [47,360,3600]) {
+  const rate=5*D/seconds;
+  const last=seconds+12367;
+  const a={id:'x',capacity:5,balance:.5,next:6.88,availableAt:0,
+    resets:[first,seconds+3538,last].map(t=>t/D)};
+  const t=first<=60?0:first-60, u=Math.min(t+seconds,last-180-seconds/5);
+  const v=Math.min(u+seconds,last-60);
+  const path=[...(t?[step('x',0,t/60)]:[]),step('x',t/60,u/60,'redeem'),
+    step('x',u/60,v/60,'redeem'),step('x',v/60,(v+seconds)/60,'redeem')];
+  const proof={days:(v+seconds)/D,steps:path,redemptions:3};
+  verify([a],rate,proof);
+  for(const roster of [[a],[a,empty]]) {
+    const p=planUsage(roster,rate,30,true,computationBudget(10000));
+    verify(roster,rate,p);
+    assert.ok(p.days>=proof.days-1e-8,'insufficient time reserved for successive credits '+[seconds,first,roster.length]);
+    if(first===47 && seconds===93600)assert.equal(p.first.action,'redeem');
+  }
+}
+console.log('PASS 18 same-account chains with independent redemption times');
+
+// A covered short window already qualifies. A synthetic threshold crossing
+// one second from now must not defer a credit that expires in three seconds.
+const urgent={id:'x',capacity:.1,balance:.08,next:6.88,availableAt:0,
+  shortEligibleUntil:9414/D,useDeadline:9414/D,resets:[3/D,300000/D]};
+for(const roster of [[urgent],[urgent,empty]]) {
+  const plan=planUsage(roster,.1);
+  verify(roster,.1,plan);
+  assert.equal(plan.first.action,'redeem');
+  assert.equal(plan.first.tightTiming,true);
+}
+console.log('PASS immediate eligibility at the weekly threshold with an expiring short-window credit');

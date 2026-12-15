@@ -38,7 +38,10 @@ export function beamSchedule(input,rate,horizon,{width=128,maxStates=100000,eval
           for(let j=0;j<n;j++)for(const event of [c.next[j],c.available[j],c.eligible[j],input[j].useDeadline??Infinity,credits[j][c.index[j]]??Infinity])if(event>p.t+EPS)end=Math.min(end,event);
           // Give strict below-80% eligibility an actual decision point before
           // an expiry; the one-second offset avoids pretending exactly 80% qualifies.
-          if(c.index[i]<credits[i].length&&c.b[i]>=.8*capacities[i]-EPS)
+          // Already eligible via a short window. Don't manufacture a
+          // one-second wait in the last polling interval of that credit.
+          const urgent=c.eligible[i]>p.t && credits[i][c.index[i]]<=p.t+1/1440+EPS;
+          if(!urgent&&c.index[i]<credits[i].length&&c.b[i]>=.8*capacities[i]-EPS)
             end=Math.min(end,p.t+(c.b[i]-.8*capacities[i])/rate+1/86400);
           if(end>p.t+EPS) {
             const before=amount(c);c.b[i]=Math.max(0,c.b[i]-(end-p.t)*rate);
