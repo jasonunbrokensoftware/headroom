@@ -139,15 +139,17 @@ console.log('PASS immediate eligibility at the weekly threshold with an expiring
   ]};
   // A refill at depletion must still extend the schedule. The previous
   // two redemptions remain unnecessary on either side of this boundary.
-  for(const seconds of [35281,35282,35283,62000]) {
+  for(const seconds of [35281,35282,35283,35325,35326,62000]) {
     const returning=make('o',0,seconds,[],'plus');
     const m=prepareUsage([returning,x],now).entries.map(e=>e.model);
     const p=planUsage(m,.1*D/25200);
     verify(m,.1*D/25200,p);
-    assert.equal(Math.round(p.days*D),seconds<=35282?60482:35282);
+    // A later reset can still bridge another 43 seconds. At 35326
+    // the necessary redemption would be exactly at expiry and is invalid.
+    assert.equal(Math.round(p.days*D),seconds<35326?Math.max(35282,seconds)+25200:35282);
     assert.equal(p.first.action,'use');
     assert.equal(p.redemptions,1);
-    if(seconds>35282)assert.equal(Math.round(p.recovery*D),seconds);
+    if(seconds>=35326)assert.equal(Math.round(p.recovery*D),seconds);
   }
   for(const timed of [false,true]) {
     let solo;
@@ -197,3 +199,23 @@ console.log('PASS idle account preserves the one-reset schedule, first action an
   assert.equal(planUsage([credit],1,30,false).recovery,d.next);
 }
 console.log('PASS cascaded refills, recovery cache and an exhausted account with a usable credit');
+
+// A spent account's short-window timer cannot supply weekly allowance.
+// If the normal one-minute margin would miss a free refill by seconds,
+// only the weekly refill itself determines the extra time needed.
+for(const [full,pct,expiry] of [[46800,40,17101],[43200,30,11976]]) {
+  const a={...empty,id:'x',balance:pct/100,capacity:1,resets:[expiry/D]};
+  const normal=expiry-60+full,rate=D/full;
+  for(const delay of [0,1,29,59,60,3600])for(const clock of [0,1,29,59]) {
+    const peer={...empty,capacity:1,next:(normal+delay)/D,useDeadline:(expiry-60+clock)/D};
+    const p=planUsage([a,peer],rate);
+    verify([a,peer],rate,p);
+    const bridge=delay>0 && delay<60;
+    const reset=p.steps.find(s=>s.action==='redeem');
+    assert.equal(Math.round(reset.day*D),expiry-60+(bridge?delay:0));
+    assert.equal(reset.tightTiming,bridge);
+    assert.equal(Math.round(p.days*D),normal+(delay<60?delay+full:0));
+    assert.equal(p.first.action,'use');
+  }
+}
+console.log('PASS ignore unrelated short clocks and reach refills strictly before reset expiry');

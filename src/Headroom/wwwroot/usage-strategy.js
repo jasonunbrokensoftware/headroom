@@ -389,14 +389,20 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null)
   const spent=a=>a.balance===0 && !a.resets.length;
   const ready=roster.filter(a=>!spent(a));
   const sole=ready.length===1?ready[0]:null;
-  const waiting=roster.filter(spent).sort((a,b)=>a.next-b.next);
+  // While the weekly balance is zero, a shorter quota refreshing before
+  // the weekly refill cannot unblock work or create a redemption choice.
+  const waiting=roster.filter(spent).map(a=>({...a,
+    availableAt:a.availableAt<=a.next?0:a.availableAt,
+    shortEligibleUntil:a.shortEligibleUntil<=a.next?0:a.shortEligibleUntil,
+    useDeadline:a.useDeadline<=a.next?Infinity:a.useDeadline
+  })).sort((a,b)=>a.next-b.next);
   let recovery=Infinity;
   for(let i=0;ready.length && i<waiting.length;) {
     const bound=runwayUpperBound(ready,dailyRate,horizon);
     if(waiting[i].next>bound+EPS){recovery=waiting[i].next;break;}
     do {ready.push(waiting[i++]);} while(i<waiting.length && waiting[i].next<=bound+EPS);
   }
-  const models=ready.length===roster.length || !ready.length ? roster : ready.sort((a,b)=>a.id.localeCompare(b.id));
+  const models=ready.length ? ready.sort((a,b)=>a.id.localeCompare(b.id)) : roster;
   const inventory=inventories(models);
   let best=budget?{variant:models,policy:'preserve',first:null,startClocks:false,result:rollout(models,dailyRate,horizon,'preserve')}:null;
   let budgetLimited=false;const scores=new Map(),rolloutBudget=budget?.slice(Math.min(1000,budget.remaining()*.2));
@@ -522,11 +528,21 @@ export function planUsage(input,dailyRate,horizon=30,useResets=true,budget=null)
   // A threshold reached after several early credits is also a candidate
   // time for the original balance. Replay it from scratch, allowing earlier
   // credits to expire. Keep the same runway with fewer resets when possible.
-  if(sole && result.redemptions>1 && usable(sole,0)) {
-    const last=result.steps.findLast(s=>s.action==='redeem');
-    if(last.day<sole.next-EPS && last.day<=sole.balance/dailyRate+EPS) {
-      const held=rollout(models,dailyRate,horizon,'preserve',null,true,false,null,last);
+  if(sole?.resets.length && usable(sole,0)) {
+    const tryHold=day=>{
+      if(!(day>EPS && day<sole.next-EPS && day<=sole.balance/dailyRate+EPS))return;
+      const held=rollout(models,dailyRate,horizon,'preserve',null,true,false,null,{id:sole.id,day});
       if(better(held,result))result={...result,...held,strategy:'preserve',ignoredResets:0};
+    };
+    if(result.redemptions>1)tryHold(result.steps.findLast(s=>s.action==='redeem').day);
+    // If a full balance would fall just short, aim for the earliest
+    // redemption that reaches the returning account. Never wait on an
+    // already usable credit that expires inside this polling interval.
+    const refill=waiting[0]?.next;
+    if(refill>result.days+EPS && refill<horizon && refill<recovery) {
+      const at=refill-sole.capacity/dailyRate;
+      const expiry=sole.resets.find(t=>t>at+EPS);
+      if(expiry!==undefined && (expiry>1/1440+EPS || !redeemable(sole,0)))tryHold(at);
     }
   }
   if(result.days<horizon-EPS && recovery<(result.recovery??Infinity))result.recovery=recovery;

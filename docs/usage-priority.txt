@@ -78,6 +78,12 @@ refills in time order. It counts even the most optimistic supply from the
 other accounts before setting aside an unreachable refill. A refill exactly
 at depletion can extend the forecast and bring later refills within reach.
 The earliest excluded refill can still determine when work can resume.
+While the weekly balance is empty and no credit can restore it, earlier
+short-window timers on that account do not affect the redemption time
+on another account. When the usual margin would miss a weekly refill,
+the planner also checks whether a later redemption can cover the gap.
+The credit must still be eligible and unexpired. A tight deadline still
+triggers the warning described below.
 
 A single account with credits gets the same lookahead for reset timing.
 When its original balance could reach the final redemption without an
