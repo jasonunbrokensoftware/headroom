@@ -154,6 +154,25 @@ try{
    await checkSpeedAlignment(page);
    check('Standard when allowance is tight',await page.locator('.speed-advice strong').innerText()==='Use Standard');
  });
+ // Keep the window open across the one-hour cutoff. No new balance or
+ // worker reply should be needed for the advice to follow the countdown.
+ const edge=make('edge',90,3600), record=history('edge',2,12);
+ const cutoffLabel=async page=>page.locator('.speed-advice strong').innerText();
+ let opened;
+ await scenario([edge],[record],now,async page=>{
+   check('Fast still fits at exactly one hour',await cutoffLabel(page)==='Use Fast mode');
+   for(const seconds of [1,59]){
+     await page.evaluate(t=>window.auditTime=t,now+seconds*1000);
+     await page.waitForFunction(value=>document.querySelector('.priority-deadline strong')?.textContent===value,
+       seconds===1?'59m 59s':'59m 1s',{timeout:5000});
+     opened=await cutoffLabel(page);
+     check('Standard on the first tick below one hour and through the cache interval ('+seconds+'s)',
+       opened==='Use Standard' && await page.evaluate(t=>window.last.now===t,now));
+   }
+ });
+ await scenario([edge],[record],now+59000,async page=>{
+   check('fresh and open windows agree below one hour',opened===await cutoffLabel(page));
+ });
  const blocked=make('p',90,6*D,[D],'plus');
  blocked.usage.ordinaryUsageAllowed=false;
  blocked.usage.quotas.push({bucketId:'codex',windowMinutes:300,remaining:0,resetsAt:sec+75,plan:'plus'});

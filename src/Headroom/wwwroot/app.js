@@ -30,7 +30,10 @@ function shownForecast(app,kind) {
     redemptionDeadline:shift(s.redemptionDeadline),displaced:shift(s.displaced),nextRefill:shift(s.nextRefill)}));
   // An immediate reset can enter its final minute between worker runs.
   const urgent=steps?.some(s=>s.action==='redeem' && s.day===0 && Math.round(s.redemptionDeadline*86400000)<60000);
+  // Advance the speed label on the countdown tick, even between worker runs.
+  const speed=result.speed;
   return {...result,days:result.days==null?null:remaining(result.days),fasterDays:remaining(result.fasterDays),recovery:shift(result.recovery),
+    speed:speed?.validThrough < app.now ? speed.after : speed,
     steps,message:urgent && result.timingWarning ? result.timingWarning : result.message,
     points:result.points.map(p=>({...p,day:shift(p.day)}))};
 }

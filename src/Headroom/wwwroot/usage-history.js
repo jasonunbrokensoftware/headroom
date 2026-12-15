@@ -145,16 +145,17 @@ function coversWeek(ordered, first, rate, factor) {
   return covered >= 7;
 }
 
-function speedAdvice(entries, forecast) {
+function speedAdvice(entries, forecast, now) {
   const {first, rate, steps} = forecast;
   if (first?.action !== 'use' || forecast.days == null || forecast.early || forecast.retained ||
       !finite(rate) || rate <= 0 || forecast.hours < 6) return null;
   const current = entries.find(e => e.account.id === first.id);
   if (!current?.usable) return null;
   const standard = reason => ({factor:1, label:'Use Standard', reason});
-  if (first.startClock || current.model.next < HOUR ||
-      steps.some(s => s.day < HOUR && (s.action === 'redeem' || s.spendingId !== first.id)))
-    return standard('Recheck after the next switch or reset.');
+  const timing = standard('Recheck after the next switch or reset.');
+  const change = steps.find(s => s.action === 'redeem' || s.spendingId !== first.id);
+  const stop = Math.min(current.model.next, change?.day ?? Infinity);
+  if (first.startClock || stop < HOUR) return timing;
   const weeklyOnly = e => !e.shortWindows && (e.week.plan || e.account.plan) !== 'plus';
   if (!weeklyOnly(current))
     return standard('The weekly forecast can’t verify shorter limits at Fast speed.');
@@ -162,10 +163,14 @@ function speedAdvice(entries, forecast) {
   const ordered = entries.filter(weeklyOnly).map(e => e.model)
     .filter(a => !a.unknownWeeklyClock).sort((a,b) => a.next - b.next);
   const buffered = rate * 1.2;
+  // The worker may return after the cutoff. Anchor it to the input clock
+  // and keep equality inclusive when converting fractional days to ms.
+  const validThrough = now + Math.round((stop - HOUR) * DAY * 1000);
+  const fast = (factor,label,reason) => ({factor,label,reason,validThrough,after:timing});
   if (forecast.days >= 7 && coversWeek(ordered, current.model, buffered, 2.5))
-    return {factor:2.5, label:'Use Fast mode', reason:'Even at 2.5× for the next hour, your week looks covered.'};
+    return fast(2.5,'Use Fast mode','Even at 2.5× for the next hour, your week looks covered.');
   if (forecast.days >= 7 && coversWeek(ordered, current.model, buffered, 2))
-    return {factor:2, label:'Use Fast on 2× models', reason:'For the next hour, use Standard if Fast costs 2.5×.'};
+    return fast(2,'Use Fast on 2× models','For the next hour, use Standard if Fast costs 2.5×.');
   return standard('There’s too little spare weekly allowance for an hour of Fast.');
 }
 
@@ -209,7 +214,7 @@ export function forecastUsage(accounts, histories, now, multiplier = 1, useReset
   const projection = {...base,...forecast,fasterDays:faster.days,status:forecast.days===null?'unavailable':forecast.days>=30?'covered':'shortage',
     timingWarning,message:forecast.steps.some(step=>step.tightTiming)?timingWarning:
       forecast.limitedSearch?'Limited strategy search at this pace':forecast.days>=30?'No weekly shortage projected within 30 days':'Estimated first interruption at this pace'};
-  if (multiplier === 1 && useResets) projection.speed = speedAdvice(prepared.entries, projection);
+  if (multiplier === 1 && useResets) projection.speed = speedAdvice(prepared.entries, projection, now);
   return projection;
 }
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {make,history,now,D,sec} from './audit-134/fixture.mjs';
 import {forecastUsage} from '../src/Headroom/wwwroot/usage-history.js';
+import {uiModel} from './ui-model.mjs';
 
 const normal=make('a',90,6*D);
 const speed=(a=normal,h=history('a',2),...options)=>forecastUsage([a],[h],now,...options).speed?.factor;
@@ -46,3 +47,69 @@ old.intervals[0].start-=10*D;
 old.intervals[0].end-=10*D;
 assert.equal(speed(normal,old),undefined,'retained history alone');
 console.log('PASS speed guidance, cost thresholds, weekly coverage, schedule conflicts, data quality and custom scenarios');
+
+// A one-hour Fast session still fits at equality. The live clock must
+// retire both Fast rates on the next tick, without disturbing the worker.
+for(const [left,pct,factor] of [[90,2,2.5],[1.2,5,2]]) {
+  for(const delay of [0,1,30,59,60]) {
+    const a=make('a',left,3600+delay), h=history('a',pct,12);
+    const {app,requests}=await uiModel([a],[h],now);
+    await app.loadHistory();
+    await app.requestForecasts();
+    const initial=app.analysisResult, calls=requests.length;
+    assert.equal(app.speedAdvice.factor,factor);
+    for(const ms of [delay*1000,delay*1000+1,59999].filter(ms=>ms<60000)) {
+      app.now=now+ms;
+      await app.requestForecasts();
+      const fresh=forecastUsage([a],[h],app.now);
+      assert.equal(app.speedAdvice.factor,fresh.speed.factor,'refill in '+(3600+delay)+'s at elapsed '+ms+'ms');
+      assert.equal(app.speedAdvice.reason,fresh.speed.reason);
+      assert.equal(app.overviewForecast.speed.factor,fresh.speed.factor);
+      assert.equal(app.recommendation.next.id,'a');
+      assert.equal(app.analysisResult,initial);
+      assert.equal(requests.length,calls);
+    }
+    app.now=now+60000;
+    await app.requestForecasts();
+    assert.equal(requests.length,calls+1,'retain the normal one-minute refresh');
+    assert.equal(app.speedAdvice.factor,delay===60?factor:1);
+  }
+}
+console.log('PASS both Fast rates follow the refill boundary without rerunning the forecast');
+
+// Time may advance while the worker is still running. The result's
+// original timestamp, not its arrival, determines the remaining interval.
+{
+  const {app,client}=await uiModel([make('a',90,3601)],[history('a',2,12)],now);
+  const run=client.run;
+  client.run=async payload=>{
+    const result=await run(payload);
+    app.now=now+2000;
+    return result;
+  };
+  await app.loadHistory();
+  await app.requestForecasts();
+  assert.equal(app.analysisResult.overview.speed.factor,2.5,'worker saw more than an hour');
+  assert.equal(app.speedAdvice.factor,1,'late reply cannot revive Fast');
+  assert.equal(app.recommendation.next.id,'a');
+}
+
+// An unrelated refill can split the timeline while work stays on A.
+// It must not trigger a false switch to Standard.
+{
+  const {app}=await uiModel([make('a',60,4*D),make('b',0,3601)],
+    [history('a',5,12),history('b',0,12)],now);
+  await app.loadHistory();
+  await app.requestForecasts();
+  app.now=now+2000;
+  assert.equal(app.recommendation.next.id,'a');
+  assert.equal(app.speedAdvice.factor,2.5);
+  for(const [key,value] of [['stopped',true],['historyError','offline'],['connectionError','offline'],
+      ['historyWanted','revision-2'],['analysisBusy',true]]) {
+    const old=app[key];
+    app[key]=value;
+    assert.ok(!app.speedAdvice,'no stale advice when '+key);
+    app[key]=old;
+  }
+}
+console.log('PASS delayed worker, unrelated refill and stale speed advice guards');

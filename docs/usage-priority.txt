@@ -194,8 +194,11 @@ each new balance becomes available only then. A pending clock cannot add a
 second allowance within this week. The test leaves out banked resets,
 purchased credits, accounts with unknown refill times and plans with
 shorter limits we cannot predict, including Plus. A planned switch or
-reset within the hour also rules out Fast. Actual tasks can cost more or
-less, and separate model limits still apply.
+reset within the hour also rules out Fast. An hour still fits exactly at
+the boundary. The dashboard switches to Standard on the first clock tick
+with less than an hour before this account refills or the plan calls for
+a switch or redemption. It keeps the current runway and account order.
+Actual tasks can cost more or less, and separate model limits still apply.
 
 Speed references reviewed December 15, 2026
 https://learn.chatgpt.com/docs/pricing?codex-pricing-speed=fast
